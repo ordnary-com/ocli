@@ -21,7 +21,13 @@ export function setDryRun(v: boolean) {
 }
 
 type Body = unknown;
-type Options = { raw?: boolean; query?: Record<string, string | number | boolean | undefined>; token?: string };
+type Options = {
+  raw?: boolean;
+  query?: Record<string, string | number | boolean | undefined>;
+  token?: string;
+  /** Send no token at all (the browser login runs before there is one). */
+  anonymous?: boolean;
+};
 
 export async function request<T = any>(method: string, path: string, body?: Body, opts: Options = {}): Promise<T> {
   const creds = await credentials();
@@ -40,10 +46,10 @@ export async function request<T = any>(method: string, path: string, body?: Body
     );
     return {} as T;
   }
-  if (!token) throw new AuthError("You are not logged in.");
+  if (!token && !opts.anonymous) throw new AuthError("You are not logged in.");
 
   const headers: Record<string, string> = {
-    authorization: `Bearer ${token}`,
+    ...(!opts.anonymous && { authorization: `Bearer ${token}` }),
     accept: "application/json",
     "user-agent": `ocli/${VERSION} node/${process.versions.node}`,
   };
@@ -63,13 +69,25 @@ export async function request<T = any>(method: string, path: string, body?: Body
   }
 
   const text = await res.text();
-  if (!res.ok) throw toApiError(res.status, text);
+  if (!res.ok) throw opts.anonymous ? plainError(res.status, text) : toApiError(res.status, text);
   if (!text) return undefined as T;
   try {
     return JSON.parse(text) as T;
   } catch {
     return text as T;
   }
+}
+
+/** The error as the server put it, without hints that assume a token. */
+function plainError(status: number, text: string): ApiError {
+  try {
+    const e = JSON.parse(text).error;
+    if (e && typeof e === "object") return new ApiError(e.message ?? `HTTP ${status}`, status, e.code);
+    if (typeof e === "string") return new ApiError(e, status);
+  } catch {
+    /* not JSON */
+  }
+  return new ApiError(text.trim() || `HTTP ${status}`, status);
 }
 
 function toApiError(status: number, text: string): ApiError {

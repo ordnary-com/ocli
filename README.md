@@ -6,7 +6,7 @@
 
 `ocli` is the command line for Ordnary Cloud. With it you deploy sites and runtimes, query databases, upload files, turn feature flags on and off, and manage private networks and protected websites, all from your terminal or a CI pipeline.
 
-`ocli` works with an API token from your Ordnary Cloud account. Everything it does goes through the same API as the [console](https://console.cloud.ordnary.com), so it is subject to the same permissions, limits and billing.
+`ocli` signs in through your browser, like `wrangler login`, and works with an API token on your Ordnary Cloud account. Everything it does goes through the same API as the [console](https://console.cloud.ordnary.com), so it is subject to the same permissions, limits and billing.
 
 ## Install
 
@@ -22,14 +22,24 @@ npx @ordnary/ocli sites list
 
 ## Quick start
 
-Create an API token in the console under **Account > API tokens**, with access to the products you want to use. Then:
-
 ```sh
-ocli login                                  # paste the token when asked
-ocli whoami                                 # check which token and account are in use
+ocli login                                  # approve in the browser
 ocli sites create blog
 ocli sites deploy ./dist --site blog        # live at https://blog.site.ordnary.com
 ```
+
+## Signing in
+
+`ocli login` opens the console in your browser and shows a code. Check that the browser shows the same code, then choose **Allow access**. That creates an API token for this machine, with read and write access to every product, valid for 90 days. The browser can be on another device: with `--no-browser`, `ocli` only prints the link, which suits SSH sessions and containers.
+
+| Command | Description |
+| --- | --- |
+| `ocli login` | Sign in through the browser. |
+| `ocli login --token-stdin` | Save an API token you created yourself, for example with fewer permissions. |
+| `ocli whoami` | Show the token, account and access in use. |
+| `ocli logout` | Revoke the token and remove it from this machine. |
+
+Approving needs the owner or an admin role in the account. Every token, including those made by `ocli login`, is listed under **Account > API tokens** in the console, where you can revoke it.
 
 ## Overview
 
@@ -42,7 +52,7 @@ ocli sites deploy ./dist --site blog        # live at https://blog.site.ordnary.
 | `ocli halyard` | Feature flags: create projects and flags, and turn flags on or off per environment. |
 | `ocli interconnect` | Private networks between your machines, their machines and enrollment keys. |
 | `ocli netway` | Put your own websites and APIs behind Netway, with the DNS records to add. |
-| `ocli login`, `logout`, `whoami` | Save, remove and inspect the API token on this machine. |
+| `ocli login`, `logout`, `whoami` | Sign in through the browser, sign out, and show the token in use. |
 
 Run `ocli <command> --help` for the subcommands and options of each, with examples.
 
@@ -102,7 +112,7 @@ In CI, set `ORDNARY_API_TOKEN` instead of running `ocli login`:
 | `ORDNARY_API_URL` | The API to talk to. Defaults to `https://api.ordnary.com`. |
 | `ORDNARY_HIDE_BANNER` | Leaves out the banner at the top of each command. |
 
-`ocli login` saves the token in `~/.config/ordnary/cli.json`, readable only by you. `ocli logout` removes it from this machine. The token keeps working until you revoke it in the console.
+`ocli login` saves the token in `~/.config/ordnary/cli.json`, readable only by you. `ocli logout` revokes it and removes it from this machine.
 
 ## Contributing
 

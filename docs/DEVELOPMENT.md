@@ -40,7 +40,7 @@ The output follows the conventions of wrangler and cf, so it feels familiar:
 
 Add a `Command` to the product's `Group` in `src/commands/<product>.ts`. Declare its positionals in `args` and its options in `flags`; the help text is generated from them. Call the API through `api` from `src/api.ts`, print the result with `printTable`, `printFields` or `printJSON`, and status with `log`.
 
-`ocli login` and `ocli whoami` check the token with `GET /v1/token`, which any valid token may call whatever its scopes. That endpoint lives in console-api.
+`ocli login` uses the browser login in console-api (`internal/clilogin`): `POST /v1/cli/login` starts it and returns a user code and a console link (`/cli-login?code=...`), the person approves it there, and `POST /v1/cli/login/token` hands the new API token over once. `GET /v1/token` (whoami) and `DELETE /v1/token` (logout) work with any valid token, whatever its scopes.
 
 ## Releasing
 
