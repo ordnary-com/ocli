@@ -11,8 +11,8 @@
   ],
   "type": "module",
   "bin": {
-    "ocli": "./dist/ocli.mjs",
-    "ordnary": "./dist/ocli.mjs"
+    "ocli": "dist/ocli.mjs",
+    "ordnary": "dist/ocli.mjs"
   },
   "files": [
     "dist"
