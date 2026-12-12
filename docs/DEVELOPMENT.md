@@ -1,0 +1,49 @@
+# Development
+
+## Structure
+
+| Path | Contents |
+| --- | --- |
+| `src/index.ts` | Entry point: the command tree, global flags and error handling. |
+| `src/command.ts` | The `Command` and `Group` types and the help layout. |
+| `src/args.ts` | The argument parser. Unknown flags are errors. |
+| `src/api.ts` | The Cloud API client (`https://api.ordnary.com/v1`) and its error mapping. |
+| `src/config.ts` | The saved token in `~/.config/ordnary/cli.json` and the environment overrides. |
+| `src/ui.ts` | Output: banner, status lines, error boxes, tables, JSON, spinner. |
+| `src/prompt.ts` | Confirmations, hidden input and standard input. |
+| `src/commands/<product>.ts` | One `Group` per product. |
+| `test/` | Unit tests (Vitest). |
+
+## Setup
+
+```sh
+pnpm install
+pnpm build        # bundles to dist/ocli.mjs
+pnpm test
+pnpm typecheck
+node dist/ocli.mjs --help
+```
+
+To try it against a local console API, set `ORDNARY_API_URL=http://localhost:8090`.
+
+## Output conventions
+
+The output follows the conventions of wrangler and cf, so it feels familiar:
+
+- The result goes to standard output: a table, a field list, or JSON with `--json`. Everything else goes to standard error.
+- A finished step is `✓ Deployed blog`, a detail under it `→ https://...`, a warning `▲ [WARNING] ...`.
+- Errors are boxed down the left edge with a hint under them, and exit with status `1`.
+- Every destructive command asks first and refuses without a terminal unless `--yes` is given.
+- Commands accept a resource by name or id.
+
+## Adding a command
+
+Add a `Command` to the product's `Group` in `src/commands/<product>.ts`. Declare its positionals in `args` and its options in `flags`; the help text is generated from them. Call the API through `api` from `src/api.ts`, print the result with `printTable`, `printFields` or `printJSON`, and status with `log`.
+
+`ocli login` and `ocli whoami` check the token with `GET /v1/token`, which any valid token may call whatever its scopes. That endpoint lives in console-api.
+
+## Releasing
+
+1. Bump `version` in `package.json` and commit.
+2. Run `npm publish --auth-type=web` in a terminal and confirm in the browser. `prepublishOnly` runs the typecheck, tests and build first.
+3. Copy `dist/ocli.mjs` to `console/apps/console-react/public/cli/ocli.mjs`, which the console serves as a single-file download.

@@ -1,52 +1,119 @@
-# ocli
+<img src="https://cdn.jsdelivr.net/npm/@ordnary/ocli/assets/icon.png" alt="Ordnary Cloud" width="72">
 
-`ocli` is the Ordnary Cloud CLI. Use it from a terminal or from CI to manage
-Sites, Runtimes, Serverlite, Object Storage, Halyard, Interconnect and Netway.
-It talks to the Cloud API (`https://api.ordnary.com/v1`) with an account API
-token.
+<a href="https://www.npmjs.com/package/@ordnary/ocli"><img src="https://img.shields.io/npm/v/@ordnary/ocli?logo=npm&logoColor=white&color=CB3837" alt="npm version"></a>
+<a href="https://discord.ordnary.com"><img src="https://img.shields.io/badge/Discord-join-5865F2?logo=discord&logoColor=white" alt="Discord"></a>
+<a href="https://github.com/ordnary-com/ocli"><img src="https://img.shields.io/badge/GitHub-ordnary--com%2Focli-181717?logo=github&logoColor=white" alt="GitHub"></a>
 
-```sh
-npm i -g @ordnary/ocli
-ocli login                 # paste a token from Account > API tokens
-ocli sites deploy ./dist --site blog
-```
+`ocli` is the command line for Ordnary Cloud. With it you deploy sites and runtimes, query databases, upload files, turn feature flags on and off, and manage private networks and protected websites, all from your terminal or a CI pipeline.
 
-Without installing: `npx @ordnary/ocli sites list`. A single-file copy is
-also served at https://console.cloud.ordnary.com/cli/ocli.mjs.
+`ocli` works with an API token from your Ordnary Cloud account. Everything it does goes through the same API as the [console](https://console.cloud.ordnary.com), so it is subject to the same permissions, limits and billing.
 
-It needs Node 20 or later and has no runtime dependencies. In CI, set
-`ORDNARY_API_TOKEN` instead of running `ocli login`. To point it at another
-API, set `ORDNARY_API_URL`. When installed as a package, `ordnary` also works
-as a second name for the command.
-
-## Output
-
-The output follows the conventions of wrangler and cf:
-
-- Results go to stdout, as tables or as JSON with `--json`. Status lines,
-  warnings, errors and the banner go to stderr, so `ocli sites list --json | jq`
-  works.
-- Finished steps print as `✓ Deployed blog`, details as `→ https://...` and
-  warnings as `▲ [WARNING]`. Errors appear in a box down the left edge, with a
-  hint under them.
-- `NO_COLOR` and `FORCE_COLOR` are honoured. Colour is only used when writing to
-  a terminal.
-- Destructive commands ask before they run. Without a terminal they refuse
-  unless you pass `--yes`.
-- `--dry-run` prints the requests that would change something, and sends none.
-
-## Develop
+## Install
 
 ```sh
-pnpm install
-pnpm build        # dist/ocli.mjs
-pnpm test
+npm install --global @ordnary/ocli
 ```
 
-Each product's commands live in `src/commands/<product>.ts` as one `Group`.
+`ocli` needs Node.js 20 or later and has no other dependencies. You can also run it without installing:
 
-`ocli login` and `ocli whoami` check the token with `GET /v1/token`. Any valid
-token may call it, whatever its scopes. The endpoint lives in console-api.
+```sh
+npx @ordnary/ocli sites list
+```
 
-To serve a new build, copy `dist/ocli.mjs` to
-`console/apps/console-react/public/cli/ocli.mjs` and deploy the console.
+## Quick start
+
+Create an API token in the console under **Account > API tokens**, with access to the products you want to use. Then:
+
+```sh
+ocli login                                  # paste the token when asked
+ocli whoami                                 # check which token and account are in use
+ocli sites create blog
+ocli sites deploy ./dist --site blog        # live at https://blog.site.ordnary.com
+```
+
+## Overview
+
+| Command | Description |
+| --- | --- |
+| `ocli sites` | Static sites on `<name>.site.ordnary.com`: deploy folders, previews per branch, Git builds, rollbacks and custom domains. |
+| `ocli runtimes` | Serverless JavaScript on `<name>.runtime.ordnary.com`: deploy scripts, variables and secrets, and see metrics. |
+| `ocli serverlite` | Serverless SQLite databases: run SQL from an argument, a file or standard input, and list tables. |
+| `ocli storage` | Ordnary Object Storage: create buckets, list, upload and delete files. Large files are uploaded in parts. |
+| `ocli halyard` | Feature flags: create projects and flags, and turn flags on or off per environment. |
+| `ocli interconnect` | Private networks between your machines, their machines and enrollment keys. |
+| `ocli netway` | Put your own websites and APIs behind Netway, with the DNS records to add. |
+| `ocli login`, `logout`, `whoami` | Save, remove and inspect the API token on this machine. |
+
+Run `ocli <command> --help` for the subcommands and options of each, with examples.
+
+## Examples
+
+```sh
+# Deploy a preview of a branch, with its own URL
+ocli sites deploy ./dist --site blog --branch feature-x -m "New header"
+
+# Roll back to an earlier deployment
+ocli sites deployments blog
+ocli sites promote blog d0a1b2c3
+
+# Deploy a runtime and set a secret from a password manager
+ocli runtimes deploy api --script dist/worker.js --var MODE=production
+op read op://vault/stripe | ocli runtimes secret put api STRIPE_KEY
+
+# Run SQL with bound parameters, or a whole file
+ocli serverlite query app "select * from users where email = ?" -p ada@example.com
+ocli serverlite query app --file schema.sql
+
+# Upload a file into a folder of a bucket
+ocli storage put logo.png assets/img/
+
+# Turn a feature flag on in staging
+ocli halyard on web new-checkout --env staging
+```
+
+## Scripting and CI
+
+`ocli` is built to be used from scripts as well as by hand:
+
+| Behaviour | Description |
+| --- | --- |
+| `--json` | Prints the result as JSON on standard output, for `jq` and other tools. |
+| Standard output | Carries only the result. Progress, warnings, errors and the banner go to standard error. |
+| Exit status | `0` on success, `1` on any error, so a failed deploy fails the pipeline. |
+| `--yes` | Confirms deletions. Without a terminal, `ocli` refuses to delete anything unless `--yes` is given. |
+| `--dry-run` | Prints the requests that would change something, and sends none. |
+| `--quiet` | Leaves out the status lines. |
+| `NO_COLOR` | Turns off colour. Colour is only used when writing to a terminal anyway. |
+
+In CI, set `ORDNARY_API_TOKEN` instead of running `ocli login`:
+
+```yaml
+# .github/workflows/deploy.yml
+- run: npx @ordnary/ocli sites deploy ./dist --site blog
+  env:
+    ORDNARY_API_TOKEN: ${{ secrets.ORDNARY_API_TOKEN }}
+```
+
+## Configuration
+
+| Variable | Description |
+| --- | --- |
+| `ORDNARY_API_TOKEN` | The API token to use. Takes precedence over the token saved by `ocli login`. |
+| `ORDNARY_API_URL` | The API to talk to. Defaults to `https://api.ordnary.com`. |
+| `ORDNARY_HIDE_BANNER` | Leaves out the banner at the top of each command. |
+
+`ocli login` saves the token in `~/.config/ordnary/cli.json`, readable only by you. `ocli logout` removes it from this machine. The token keeps working until you revoke it in the console.
+
+## Contributing
+
+See [docs/DEVELOPMENT.md](docs/DEVELOPMENT.md) for how `ocli` is put together, local setup and releasing.
+
+## Security
+
+If you discover a security issue, please report it to **security@ordnary.com** rather than opening an issue.
+
+## License
+
+Copyright © Ordnary. All rights reserved.
+
+`ocli` is free to install and use with Ordnary Cloud. The source code is proprietary and not licensed for copying or distribution outside Ordnary.

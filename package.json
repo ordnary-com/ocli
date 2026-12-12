@@ -1,7 +1,7 @@
 {
   "name": "@ordnary/ocli",
-  "version": "0.1.0",
-  "description": "The Ordnary Cloud CLI",
+  "version": "0.1.1",
+  "description": "The command line for Ordnary Cloud",
   "license": "UNLICENSED",
   "homepage": "https://ordnary.com",
   "keywords": [
@@ -15,7 +15,8 @@
     "ordnary": "dist/ocli.mjs"
   },
   "files": [
-    "dist"
+    "dist",
+    "assets"
   ],
   "engines": {
     "node": ">=20"
