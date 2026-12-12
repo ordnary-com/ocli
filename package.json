@@ -2,6 +2,13 @@
   "name": "@ordnary/ocli",
   "version": "0.1.0",
   "description": "The Ordnary Cloud CLI",
+  "license": "UNLICENSED",
+  "homepage": "https://ordnary.com",
+  "keywords": [
+    "ordnary",
+    "cli",
+    "cloud"
+  ],
   "type": "module",
   "bin": {
     "ocli": "./dist/ocli.mjs",
@@ -13,10 +20,14 @@
   "engines": {
     "node": ">=20"
   },
+  "publishConfig": {
+    "access": "public"
+  },
   "scripts": {
     "build": "node build.mjs",
     "typecheck": "tsc --noEmit",
-    "test": "vitest run"
+    "test": "vitest run",
+    "prepublishOnly": "pnpm typecheck && pnpm test && pnpm build"
   },
   "devDependencies": {
     "@types/node": "^22",

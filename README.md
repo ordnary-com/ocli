@@ -6,10 +6,13 @@ It talks to the Cloud API (`https://api.ordnary.com/v1`) with an account API
 token.
 
 ```sh
-curl -fsSL https://console.cloud.ordnary.com/cli/ocli.mjs -o ocli && chmod +x ocli
-./ocli login                 # paste a token from Account > API tokens
-./ocli sites deploy ./dist --site blog
+npm i -g @ordnary/ocli
+ocli login                 # paste a token from Account > API tokens
+ocli sites deploy ./dist --site blog
 ```
+
+Without installing: `npx @ordnary/ocli sites list`. A single-file copy is
+also served at https://console.cloud.ordnary.com/cli/ocli.mjs.
 
 It needs Node 20 or later and has no runtime dependencies. In CI, set
 `ORDNARY_API_TOKEN` instead of running `ocli login`. To point it at another
