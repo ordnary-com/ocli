@@ -15,8 +15,7 @@
     "ordnary": "dist/ocli.mjs"
   },
   "files": [
-    "dist",
-    "assets"
+    "dist"
   ],
   "engines": {
     "node": ">=20"

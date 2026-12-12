@@ -1,4 +1,4 @@
-<img src="https://cdn.jsdelivr.net/npm/@ordnary/ocli/assets/icon.png" alt="Ordnary Cloud" width="72">
+<img src="https://raw.githubusercontent.com/ordnary-com/.github/main/profile/ordnary-mark.png" alt="Ordnary Cloud" width="72">
 
 <a href="https://www.npmjs.com/package/@ordnary/ocli"><img src="https://img.shields.io/npm/v/@ordnary/ocli?logo=npm&logoColor=white&color=CB3837" alt="npm version"></a>
 <a href="https://discord.ordnary.com"><img src="https://img.shields.io/badge/Discord-join-5865F2?logo=discord&logoColor=white" alt="Discord"></a>
