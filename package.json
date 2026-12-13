@@ -15,7 +15,9 @@
     "ordnary": "dist/ocli.mjs"
   },
   "files": [
-    "dist"
+    "dist",
+    "skills",
+    "AGENTS.md"
   ],
   "engines": {
     "node": ">=20"

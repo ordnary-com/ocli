@@ -1,0 +1,119 @@
+# ocli: the Ordnary Cloud CLI
+
+`ocli` is the command line for Ordnary Cloud: Sites, Runtimes, Serverlite, Object Storage, Halyard, Interconnect and Netway. When a task involves Ordnary Cloud resources, use `ocli` rather than calling the API by hand.
+
+**Prefer the CLI's own help over memory.** Run `ocli <command> --help` before using a command you have not used in this session. Help lists every option and shows examples.
+
+## Run it
+
+```sh
+ocli --version                 # installed globally (npm i -g @ordnary/ocli)
+npx @ordnary/ocli --version    # or without installing
+```
+
+It needs Node.js 20 or later.
+
+## Sign in first
+
+```sh
+ocli whoami        # which token, account and product access are in use
+```
+
+If `whoami` fails with "not logged in", pick one of these:
+
+- **A person is present.** Run `ocli login --no-browser`. It prints a code and a link. Give both to the person: they open the link, check the code and choose Allow access. The command waits up to ten minutes, then saves the token. You cannot approve the login yourself.
+- **Unattended (CI, scripts, agents without a person).** Set `ORDNARY_API_TOKEN` to an API token from the console (Account > API tokens). Never ask for a token in chat, and never print it.
+
+A token only reaches the products and access (read, or read and write) it was given. A `403` with `forbidden` means the token lacks that product or write access. Report this to the person; do not try another token.
+
+## Read the output
+
+| What | How |
+| --- | --- |
+| Results | Standard output. Add `--json` for machine-readable output, and parse that, not the tables. |
+| Status, warnings, errors | Standard error. Never parse them. |
+| Success | Exit status `0`. |
+| Failure | Exit status `1`, with an error box on standard error that states the problem and usually a hint. |
+| Quiet | `--quiet` leaves out status lines. `ORDNARY_HIDE_BANNER=1` leaves out the banner. |
+
+Commands take a resource by **name or id**, for example `ocli sites info blog`.
+
+## Work safely
+
+- **Preview changes.** `--dry-run` prints the requests that would change something, as JSON, and sends none. Reads still run.
+- **Deletions need confirmation.** Without a terminal, which is how agents run, every delete or remove refuses with exit status `1` unless `--yes` is passed. Only pass `--yes` when the person has asked for that exact deletion. Deleted sites, databases, buckets and networks cannot be restored.
+- **Keep secrets out of arguments.** Pipe them in on standard input, so they stay out of shell history and logs:
+  `printf %s "$VALUE" | ocli runtimes secret put <runtime> <NAME>`
+- **Costs.** Creating resources can start billing. If a command fails with `402` and `product_not_activated` or `deposit_required`, the product must be activated in the console (https://console.cloud.ordnary.com). Tell the person; you cannot do this with `ocli`.
+
+## Commands
+
+| Command | What it does |
+| --- | --- |
+| `ocli login [--no-browser]` | Sign in through the browser (a person approves). |
+| `ocli login --token-stdin` | Save an existing API token, read from standard input. |
+| `ocli whoami` | Show the token, account and access in use. |
+| `ocli logout` | Revoke the saved token and remove it from this machine. |
+| `ocli sites list` | List sites. |
+| `ocli sites create <name> [--spa]` | Create a site on `<name>.site.ordnary.com`. |
+| `ocli sites info <site>` | Show a site. |
+| `ocli sites deploy <dir> --site <site> [--branch <b>] [--preview] [-m <text>]` | Upload a built folder. Only changed files are sent. It needs an `index.html` at the top. |
+| `ocli sites deployments <site>` | List deployments. |
+| `ocli sites promote <site> <deployment>` | Make an earlier or preview deployment live (a rollback). An id prefix is enough. |
+| `ocli sites build <site> [--branch <b>] [--no-wait]` | Build from the connected repository and follow the log. |
+| `ocli sites domains list\|add\|remove <site> [hostname]` | Manage custom domains. `add` prints the DNS records to create. |
+| `ocli sites delete <site>` | Delete a site. |
+| `ocli runtimes list` / `templates` | List runtimes, or the templates to start from. |
+| `ocli runtimes create <name> (--script <file> \| --template <id>) [--var K=V]` | Create a runtime on `<name>.runtime.ordnary.com`. |
+| `ocli runtimes deploy <runtime> [--script <file>] [--var K=V] [--compatibility-date D]` | Deploy a new script, variables or settings. `--var` replaces all variables. |
+| `ocli runtimes info <runtime> [--source]` | Show a runtime, or print its deployed script. |
+| `ocli runtimes metrics <runtime> [--hours 24\|168\|720]` | Show requests, errors and CPU time. |
+| `ocli runtimes secret list\|put\|delete <runtime> [name]` | Manage secrets. `put` reads the value from standard input. |
+| `ocli runtimes delete <runtime>` | Delete a runtime. |
+| `ocli serverlite list` / `create <name>` / `info <db>` / `tables <db> [--schema]` | Manage SQLite databases. |
+| `ocli serverlite query <db> "<sql>" [-p value]...` | Run SQL with bound `?` parameters. `--file f.sql` or standard input also work. |
+| `ocli serverlite delete <db>` | Delete a database and all its data. |
+| `ocli storage list [bucket[/prefix]] [-r]` | List buckets, or the objects in one. |
+| `ocli storage create <bucket>` | Create a bucket. |
+| `ocli storage put <file> <bucket>[/key or /folder/]` | Upload a file. Large files go in parts automatically. |
+| `ocli storage rm <bucket/key>` / `delete-bucket <bucket>` | Delete an object, or an empty bucket. |
+| `ocli halyard projects` / `create-project <name>` | List or create flag projects. |
+| `ocli halyard list <project>` | Show flags and where each is on. |
+| `ocli halyard create <project> <key> [--kind string --variation a --variation b]` | Create a flag. It starts off everywhere. |
+| `ocli halyard on\|off <project> <key> [--env production]` | Turn a flag on or off in one environment. |
+| `ocli halyard info\|delete <project> <key>` | Show or delete a flag. |
+| `ocli interconnect list` / `create <name>` / `machines <network>` / `delete <network>` | Manage private networks. |
+| `ocli interconnect keys list\|create <network> [--reusable] [--expires-in hours]` | Manage enrollment keys. `create` prints the key once, on standard output. |
+| `ocli netway list` / `info <app>` / `delete <app>` | Manage applications behind Netway. `info` shows DNS and certificate status. |
+| `ocli netway create <hostname> --origin <host> [--api] [--profile standard\|strict\|api]` | Put a website or API behind Netway. It prints the DNS records to create. |
+
+`ocli` cannot download objects from Object Storage, change billing, or manage account members. Those are done in the console.
+
+## Recipes
+
+```sh
+# Build, deploy, and check the result
+npm run build && ocli sites deploy ./dist --site blog --json | jq -r .url
+
+# Deploy a branch as a preview, then promote it once it is approved
+ocli sites deploy ./dist --site blog --branch feature-x
+ocli sites promote blog <deployment-id>
+
+# Inspect a database before changing it
+ocli serverlite tables app --schema
+ocli serverlite query app "select count(*) as n from users" --json
+
+# Change runtime code and check that it is healthy
+ocli runtimes deploy api --script dist/worker.js
+ocli runtimes metrics api --json
+```
+
+## Working on this repository
+
+This section is for changing `ocli` itself, not for using it.
+
+- How it is built: see [docs/DEVELOPMENT.md](docs/DEVELOPMENT.md). Run `pnpm typecheck`, `pnpm test` and `pnpm build` before committing.
+- Commit straight to `main`, with Conventional Commits (`feat: ...`, `fix: ...`, `docs: ...`).
+- Keep the output split: results on standard output, everything else on standard error.
+- Product copy never names the infrastructure providers behind Ordnary Cloud.
+- This file is the source of `skills/ocli/SKILL.md`, which `pnpm build` regenerates from everything above this section. When you add or change a command, update the Commands table here.

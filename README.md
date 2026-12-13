@@ -104,6 +104,21 @@ In CI, set `ORDNARY_API_TOKEN` instead of running `ocli login`:
     ORDNARY_API_TOKEN: ${{ secrets.ORDNARY_API_TOKEN }}
 ```
 
+## Using ocli with coding agents
+
+[AGENTS.md](AGENTS.md) tells coding agents how to use `ocli` safely: signing in, reading `--json` output, confirming deletions and keeping secrets out of arguments. It ships in the package, together with the same guide as a skill for Claude Code:
+
+```sh
+mkdir -p ~/.claude/skills/ocli
+cp "$(npm root -g)/@ordnary/ocli/skills/ocli/SKILL.md" ~/.claude/skills/ocli/
+```
+
+To make an agent reach for `ocli` in a project, add this to the project's `AGENTS.md` or `CLAUDE.md`:
+
+```md
+When working with Ordnary Cloud, use the ocli CLI (see its AGENTS.md).
+```
+
 ## Configuration
 
 | Variable | Description |
