@@ -1,13 +1,17 @@
-import { open, stat } from "node:fs/promises";
-import { basename } from "node:path";
+import { createHash } from "node:crypto";
+import { createReadStream, createWriteStream, existsSync } from "node:fs";
+import { mkdir, open, readdir, rename, rm as removeFile, stat } from "node:fs/promises";
+import { basename, dirname, join, relative, resolve, sep } from "node:path";
+import { Readable } from "node:stream";
+import { pipeline } from "node:stream/promises";
 import { UsageError } from "../args";
-import { api, ApiError, seg } from "../api";
+import { api, ApiError, download, seg } from "../api";
 import type { Command, Group } from "../command";
 import { confirm } from "../prompt";
 import { ago, c, co, formatBytes, formatDuration, log, printJSON, printTable, spinner } from "../ui";
 
 type Bucket = { name: string; createdAt: string; locationHint?: string; jurisdiction?: string; storageClass?: string };
-type Obj = { key: string; isFolder: boolean; size: number; storageClass?: string; lastModified: string };
+type Obj = { key: string; isFolder: boolean; size: number; storageClass?: string; lastModified: string; etag?: string };
 
 const DIRECT_LIMIT = 100 * 1024 * 1024;
 
@@ -130,6 +134,20 @@ async function uploadLarge(bucket: string, key: string, file: string, size: numb
   }
 }
 
+/** Uploads one file, in parts when it is large. */
+async function uploadFile(bucket: string, key: string, file: string, size: number, contentType: string, onProgress: (sent: number) => void = () => {}) {
+  if (size > DIRECT_LIMIT) return uploadLarge(bucket, key, file, size, onProgress);
+  const fh = await open(file, "r");
+  const data = await fh.readFile().finally(() => fh.close());
+  const form = new FormData();
+  form.set("key", key);
+  form.set("file", new Blob([data], { type: contentType }), basename(file));
+  await api.post(`/object-storage/buckets/${seg(bucket)}/objects`, form);
+  onProgress(size);
+}
+
+const objectPath = (bucket: string, key: string) => `/object-storage/buckets/${seg(bucket)}/objects/${key.split("/").map(seg).join("/")}`;
+
 const put: Command = {
   name: "put",
   aliases: ["upload", "cp"],
@@ -149,18 +167,9 @@ const put: Command = {
     const started = Date.now();
     const spin = spinner(`Uploading ${key} (${formatBytes(st.size)})`);
     try {
-      if (st.size > DIRECT_LIMIT) {
-        await uploadLarge(bucket, key, file, st.size, (sent) =>
-          spin.update(`Uploading ${key} ${Math.floor((sent / st.size) * 100)}% of ${formatBytes(st.size)}`),
-        );
-      } else {
-        const fh = await open(file, "r");
-        const data = await fh.readFile().finally(() => fh.close());
-        const form = new FormData();
-        form.set("key", key);
-        form.set("file", new Blob([data], { type: ctx.flag<string>("contentType") ?? contentTypeOf(key) }), basename(file));
-        await api.post(`/object-storage/buckets/${seg(bucket)}/objects`, form);
-      }
+      await uploadFile(bucket, key, file, st.size, ctx.flag<string>("contentType") ?? contentTypeOf(key), (sent) =>
+        spin.update(`Uploading ${key} ${Math.floor((sent / st.size) * 100)}% of ${formatBytes(st.size)}`),
+      );
     } finally {
       spin.stop();
     }
@@ -179,7 +188,7 @@ const rm: Command = {
     const [bucket, key] = splitPath(ctx.arg("path"));
     if (!key) throw new UsageError("Give bucket/key. To delete a bucket, use `ocli storage delete-bucket`.");
     if (!(await confirm(`Delete ${bucket}/${key}?`, ctx.flag("yes")))) return log.info("Aborted.");
-    await api.del(`/object-storage/buckets/${seg(bucket)}/objects/${key.split("/").map(seg).join("/")}`);
+    await api.del(objectPath(bucket, key));
     if (ctx.json) return printJSON({ deleted: `${bucket}/${key}` });
     log.success(`Deleted ${c.bold(`${bucket}/${key}`)}`);
   },
@@ -200,9 +209,173 @@ const deleteBucket: Command = {
   },
 };
 
+/** Writes a download to a file (atomically, through a .part file) or to stdout. */
+async function saveTo(res: Response, dest: string | "-", onProgress: (n: number) => void = () => {}) {
+  const body = Readable.fromWeb(res.body as any);
+  let n = 0;
+  body.on("data", (chunk: Buffer) => onProgress((n += chunk.length)));
+  if (dest === "-") return pipeline(body, process.stdout);
+  await mkdir(dirname(dest), { recursive: true });
+  const part = `${dest}.part`;
+  await pipeline(body, createWriteStream(part));
+  await rename(part, dest);
+}
+
+const get: Command = {
+  name: "get",
+  aliases: ["download"],
+  summary: "Download an object",
+  args: [
+    { name: "path", description: "bucket/key" },
+    { name: "destination", description: "File or folder to write to (default: the key's file name here); - for standard output", optional: true },
+  ],
+  examples: ["ocli storage get backups/db.sql.gz", "ocli storage get assets/logo.png ./public/", "ocli storage get logs/today.json - | jq ."],
+  async run(ctx) {
+    const [bucket, key] = splitPath(ctx.arg("path"));
+    if (!key || key.endsWith("/")) throw new UsageError("Give bucket/key of one object. To download a folder, use `ocli storage sync`.");
+    let dest = ctx.arg("destination") ?? basename(key);
+    if (dest !== "-" && (dest.endsWith("/") || (await stat(dest).catch(() => undefined))?.isDirectory())) dest = join(dest, basename(key));
+    const started = Date.now();
+    const res = await download(objectPath(bucket, key));
+    const size = Number(res.headers.get("content-length") ?? 0);
+    const spin = dest === "-" ? spinner("") : spinner(`Downloading ${key}${size ? ` (${formatBytes(size)})` : ""}`);
+    try {
+      await saveTo(res, dest, (n) => size && spin.update(`Downloading ${key} ${Math.floor((n / size) * 100)}% of ${formatBytes(size)}`));
+    } finally {
+      spin.stop();
+    }
+    if (dest === "-") return;
+    if (ctx.json) return printJSON({ bucket, key, file: dest, size });
+    log.success(`Downloaded ${c.bold(`${bucket}/${key}`)} to ${c.bold(dest)} ${c.muted(`${formatBytes(size)} in ${formatDuration(Date.now() - started)}`)}`);
+  },
+};
+
+// ---- sync -----------------------------------------------------------------
+
+type LocalEntry = { key: string; abs: string; size: number };
+const SYNC_SKIPPED = /(^|\/)(\.git|\.DS_Store|node_modules|Thumbs\.db)(\/|$)|\.part$/;
+
+async function walkLocal(dir: string): Promise<LocalEntry[]> {
+  const out: LocalEntry[] = [];
+  const visit = async (abs: string) => {
+    for (const e of await readdir(abs, { withFileTypes: true })) {
+      const full = join(abs, e.name);
+      const key = relative(dir, full).split(sep).join("/");
+      if (SYNC_SKIPPED.test(key)) continue;
+      if (e.isDirectory()) await visit(full);
+      else if (e.isFile()) out.push({ key, abs: full, size: (await stat(full)).size });
+    }
+  };
+  await visit(dir);
+  return out;
+}
+
+async function md5(file: string): Promise<string> {
+  const h = createHash("md5");
+  await pipeline(createReadStream(file), h);
+  return h.digest("hex");
+}
+
+/** Same content: equal size, and equal MD5 where the remote ETag is one (single-part uploads). */
+async function same(local: LocalEntry, remote: Obj): Promise<boolean> {
+  if (local.size !== remote.size) return false;
+  const etag = remote.etag?.replace(/"/g, "");
+  if (!etag || !/^[0-9a-f]{32}$/.test(etag)) return true;
+  return (await md5(local.abs)) === etag;
+}
+
+async function runPool<T>(items: T[], n: number, fn: (x: T) => Promise<void>) {
+  let i = 0;
+  await Promise.all(Array.from({ length: Math.min(n, items.length) }, async () => {
+    while (i < items.length) await fn(items[i++]);
+  }));
+}
+
+const sync: Command = {
+  name: "sync",
+  summary: "Make a bucket folder match a local folder, or the other way round",
+  description:
+    "Whichever side is a local folder is the source when it comes first: `sync ./dir bucket/prefix` uploads, `sync bucket/prefix ./dir` downloads. Only new and changed files are copied. --delete also removes files the source does not have. With --dry-run it lists what it would do.",
+  args: [
+    { name: "source", description: "Local folder, or bucket[/prefix]" },
+    { name: "destination", description: "bucket[/prefix], or local folder" },
+  ],
+  flags: {
+    delete: { type: "boolean", description: "Also delete files that are not in the source" },
+    yes: { type: "boolean", short: "y", description: "Do not ask before deleting" },
+  },
+  examples: ["ocli storage sync ./public assets/site", "ocli storage sync backups/2026 ./restore", "ocli storage sync ./dist assets --delete --dry-run"],
+  async run(ctx) {
+    const src = ctx.arg("source");
+    const dst = ctx.arg("destination");
+    const srcIsDir = (await stat(src).catch(() => undefined))?.isDirectory();
+    const upload = Boolean(srcIsDir);
+    const localDir = resolve(upload ? src : dst);
+    const [bucket, rawPrefix] = splitPath(upload ? dst : src);
+    const prefix = rawPrefix && !rawPrefix.endsWith("/") ? rawPrefix + "/" : rawPrefix;
+
+    const { objects } = await api.get<{ objects: Obj[] }>(`/object-storage/buckets/${seg(bucket)}/objects`, { prefix: prefix || undefined, flat: "true" });
+    const remote = new Map(objects.filter((o) => !o.isFolder).map((o) => [o.key.slice(prefix.length), o]));
+    const local = new Map((existsSync(localDir) ? await walkLocal(localDir) : []).map((l) => [l.key, l]));
+
+    const copy: string[] = [];
+    const remove: string[] = [];
+    const spin = spinner("Comparing files");
+    try {
+      if (upload) {
+        for (const [k, l] of local) if (!remote.has(k) || !(await same(l, remote.get(k)!))) copy.push(k);
+        if (ctx.flag("delete")) for (const k of remote.keys()) if (!local.has(k)) remove.push(k);
+      } else {
+        for (const [k, r] of remote) if (!local.has(k) || !(await same(local.get(k)!, r))) copy.push(k);
+        if (ctx.flag("delete")) for (const k of local.keys()) if (!remote.has(k)) remove.push(k);
+      }
+    } finally {
+      spin.stop();
+    }
+    const where = (k: string) => (upload ? `${bucket}/${prefix}${k}` : join(localDir, k));
+    if (ctx.flag("dryRun")) return printJSON({ direction: upload ? "upload" : "download", copy: copy.map(where), delete: remove.map(where) });
+    const unchanged = (upload ? local.size : remote.size) - copy.length;
+    if (!copy.length && !remove.length) {
+      if (ctx.json) return printJSON({ copied: [], deleted: [], unchanged });
+      return log.success(`Already in sync ${c.muted(`(${unchanged} file${unchanged === 1 ? "" : "s"})`)}`);
+    }
+    if (remove.length && !(await confirm(`Delete ${remove.length} file${remove.length === 1 ? "" : "s"} from ${upload ? `${bucket}/${prefix}` : localDir}?`, ctx.flag("yes"))))
+      return log.info("Aborted.");
+
+    const started = Date.now();
+    let done = 0;
+    let bytes = 0;
+    const bar = spinner(`${upload ? "Uploading" : "Downloading"} 0/${copy.length}`);
+    try {
+      await runPool(copy, 4, async (k) => {
+        if (upload) {
+          const l = local.get(k)!;
+          await uploadFile(bucket, prefix + k, l.abs, l.size, contentTypeOf(k));
+          bytes += l.size;
+        } else {
+          await saveTo(await download(objectPath(bucket, prefix + k)), join(localDir, k));
+          bytes += remote.get(k)!.size;
+        }
+        bar.update(`${upload ? "Uploading" : "Downloading"} ${++done}/${copy.length}`);
+      });
+      for (const k of remove) {
+        if (upload) await api.del(objectPath(bucket, prefix + k));
+        else await removeFile(join(localDir, k));
+      }
+    } finally {
+      bar.stop();
+    }
+    if (ctx.json) return printJSON({ copied: copy.map(where), deleted: remove.map(where), unchanged });
+    log.success(
+      `${upload ? "Uploaded" : "Downloaded"} ${copy.length} file${copy.length === 1 ? "" : "s"} ${c.muted(`(${formatBytes(bytes)}, ${unchanged} unchanged) ${formatDuration(Date.now() - started)}`)}`,
+    );
+    if (remove.length) log.success(`Deleted ${remove.length} file${remove.length === 1 ? "" : "s"}`);
+  },
+};
+
 export const storage: Group = {
   name: "storage",
   aliases: ["object-storage", "os"],
   summary: "Object Storage buckets and files",
-  commands: [list, create, put, rm, deleteBucket],
+  commands: [list, create, put, get, sync, rm, deleteBucket],
 };

@@ -2,20 +2,10 @@ import { parse, UsageError } from "./args";
 import { ApiError, AuthError, setDryRun } from "./api";
 import { commandHelp, GLOBAL_FLAGS, groupHelp, isGroup, type Command, type Ctx, type Group } from "./command";
 import { banner, c, errorBox, log, setQuiet, VERSION } from "./ui";
-import { authCommands } from "./commands/auth";
-import { sites } from "./commands/sites";
-import { runtimes } from "./commands/runtimes";
-import { serverlite } from "./commands/serverlite";
-import { storage } from "./commands/storage";
-import { halyard } from "./commands/halyard";
-import { interconnect } from "./commands/interconnect";
-import { netway } from "./commands/netway";
-
-const root: Group = {
-  name: "ocli",
-  summary: "The Ordnary Cloud CLI. Manage Sites, Runtimes, Serverlite, Object Storage, Halyard, Interconnect and Netway from your terminal.",
-  commands: [...authCommands, sites, runtimes, serverlite, storage, halyard, interconnect, netway],
-};
+import { root } from "./root";
+import { complete } from "./complete";
+import { setProfileOverride } from "./config";
+import { availableUpdate, checkForUpdate } from "./update";
 
 /** Walks argv down the command tree; returns the path, the node, and what is left. */
 function resolve(argv: string[]): { path: string[]; node: Command | Group; rest: string[] } {
@@ -38,18 +28,25 @@ async function main(argv: string[]) {
     process.stdout.write(VERSION + "\n");
     return;
   }
+  if (argv[0] === "__complete") {
+    const out = await complete(root, argv.slice(1)).catch(() => []);
+    if (out.length) process.stdout.write(out.join("\n") + "\n");
+    return;
+  }
+  const update = await availableUpdate();
+  const bannerExtra = update ? c.warning(`update available ${update}`) : undefined;
   const { path, node, rest } = resolve(argv);
   const wantsHelp = rest.includes("--help") || rest.includes("-h");
 
   if (isGroup(node)) {
-    banner();
+    banner(bannerExtra);
     process.stderr.write("\n" + groupHelp(path, node) + "\n");
     const unknown = rest.find((r) => !r.startsWith("-"));
     if (unknown) throw new UsageError(`Unknown command: ${[...path.slice(1), unknown].join(" ")}`);
     return;
   }
   if (wantsHelp) {
-    banner();
+    banner(bannerExtra);
     process.stderr.write("\n" + commandHelp(path, node) + "\n");
     return;
   }
@@ -58,6 +55,8 @@ async function main(argv: string[]) {
   const json = Boolean(parsed.flags.json);
   setQuiet(Boolean(parsed.flags.quiet) || json);
   setDryRun(Boolean(parsed.flags.dryRun));
+  // A command's own --profile (netway create) wins; ORDNARY_PROFILE still works there.
+  if (!node.flags?.profile) setProfileOverride(parsed.flags.profile as string | undefined);
 
   const args = node.args ?? [];
   const byName: Record<string, string> = {};
@@ -75,8 +74,10 @@ async function main(argv: string[]) {
     arg: (name) => byName[name],
     flag: <T,>(name: string) => parsed.flags[name] as T | undefined,
   };
-  banner();
+  const plain = node.name === "mcp" || node.name === "completion";
+  if (!plain) banner(bannerExtra);
   await node.run(ctx);
+  if (!json && !plain && process.stderr.isTTY) await checkForUpdate();
 }
 
 /** Usage errors raised inside a command point at that command's help. */

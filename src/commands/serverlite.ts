@@ -1,9 +1,12 @@
-import { readFile } from "node:fs/promises";
+import { appendFile, mkdir, readFile } from "node:fs/promises";
+import { join } from "node:path";
+import { createInterface } from "node:readline";
+import { configDir } from "../config";
 import { UsageError } from "../args";
-import { api, seg } from "../api";
+import { api, ApiError, seg } from "../api";
 import type { Command, Group } from "../command";
 import { confirm, interactive, readStdin } from "../prompt";
-import { ago, c, co, formatBytes, log, printFields, printJSON, printTable } from "../ui";
+import { ago, c, co, errorBox, formatBytes, log, printFields, printJSON, printTable } from "../ui";
 import { pick } from "./shared";
 
 type Database = { id: string; name: string; locationHint?: string; jurisdiction?: string; createdAt: string; sizeBytes?: number; tables?: number; region?: string };
@@ -13,7 +16,7 @@ type Result = {
   meta: { duration: number; changes: number; lastRowId: number; rowsRead: number; rowsWritten: number };
 };
 
-async function findDb(ref: string): Promise<Database> {
+export async function findDb(ref: string): Promise<Database> {
   const { databases } = await api.get<{ databases: Database[] }>("/sqlite/databases");
   return pick(databases, ref, "database", "ocli serverlite list");
 }
@@ -169,9 +172,137 @@ const del: Command = {
   },
 };
 
+// ---- shell ----------------------------------------------------------------
+
+const SHELL_HELP = `.tables            List tables and views
+.schema [table]    Print CREATE statements
+.mode table|json   How results are printed
+.timer on|off      Show how long each statement took
+.clear             Discard a half-typed statement
+.quit              Leave (or Ctrl+D)
+
+End a statement with ; to run it. Up and down walk the history.`;
+
+const shell: Command = {
+  name: "shell",
+  aliases: ["repl"],
+  summary: "Open an interactive SQL prompt on a database",
+  description: "Like the sqlite3 prompt: type SQL ending in ;, and dot-commands such as .tables and .schema. History is kept between sessions.",
+  args: [{ name: "database", description: "Database name or id" }],
+  examples: ["ocli serverlite shell app"],
+  async run(ctx) {
+    if (!interactive()) throw new UsageError("The shell needs a terminal. Use `ocli serverlite query` in scripts.");
+    const db = await findDb(ctx.arg("database"));
+    const historyFile = join(configDir(), "serverlite_history");
+    const history = (await readFile(historyFile, "utf8").catch(() => "")).split("\n").filter(Boolean).reverse().slice(0, 500);
+    let mode: "table" | "json" = ctx.json ? "json" : "table";
+    let timer = true;
+    let buffer = "";
+    let closed = false;
+
+    log.info(`Connected to ${c.bold(db.name)}. Type ${c.bold(".help")} for commands, ${c.bold(".quit")} to leave.`);
+    const rl = createInterface({ input: process.stdin, output: process.stderr, history, historySize: 500, terminal: true });
+    const prompt = () => {
+      if (closed) return;
+      rl.setPrompt(buffer ? c.muted(`${" ".repeat(db.name.length - 1)}...> `) : `${c.brand(db.name)}> `);
+      rl.prompt();
+    };
+    const remember = async (entry: string) => {
+      await mkdir(configDir(), { recursive: true });
+      await appendFile(historyFile, entry.replace(/\n/g, " ") + "\n", { mode: 0o600 });
+    };
+    const tablesOf = async () =>
+      (await api.get<{ tables: { name: string; type: string; sql: string }[] }>(`/sqlite/databases/${seg(db.id)}/tables`)).tables;
+
+    const runSql = async (sql: string) => {
+      const res = await api.post<{ results: Result[]; durationMs: number }>(`/sqlite/databases/${seg(db.id)}/query`, { sql });
+      if (mode === "json") printJSON(res.results.map((r) => r.rows.map((row) => Object.fromEntries(r.columns.map((col, i) => [col, row[i]])))));
+      else
+        res.results.forEach((r, i) => {
+          if (i) process.stdout.write("\n");
+          if (r.columns?.length) printResult(r);
+          else log.success(`${r.meta?.changes ?? 0} row${r.meta?.changes === 1 ? "" : "s"} changed`);
+        });
+      if (timer) log.hint(`${res.durationMs} ms`);
+    };
+
+    const dot = async (line: string) => {
+      const [cmd, arg] = line.split(/\s+/, 2);
+      switch (cmd) {
+        case ".quit":
+        case ".exit":
+          return rl.close();
+        case ".help":
+          return log.info(SHELL_HELP);
+        case ".tables":
+          return printTable(await tablesOf(), [{ header: "Name", value: (t) => t.name, color: (v) => co.bold(v) }, { header: "Type", value: (t) => t.type }], "No tables.");
+        case ".schema": {
+          const all = (await tablesOf()).filter((t) => !arg || t.name === arg);
+          return void process.stdout.write(all.map((t) => t.sql.trim() + ";").join("\n\n") + "\n");
+        }
+        case ".mode":
+          if (arg !== "table" && arg !== "json") return log.warn("Use .mode table or .mode json");
+          mode = arg;
+          return;
+        case ".timer":
+          timer = arg !== "off";
+          return;
+        case ".clear":
+          buffer = "";
+          return;
+        default:
+          log.warn(`Unknown command ${cmd}. Type .help`);
+      }
+    };
+
+    await new Promise<void>((done) => {
+      rl.on("close", () => {
+        closed = true;
+        log.blank();
+        done();
+      });
+      rl.on("SIGINT", () => {
+        if (buffer) {
+          buffer = "";
+          process.stderr.write("\n");
+          prompt();
+        } else rl.close();
+      });
+      rl.on("line", async (line) => {
+        const trimmed = line.trim();
+        if (!buffer && trimmed.startsWith(".")) {
+          rl.pause();
+          try {
+            await dot(trimmed);
+            await remember(trimmed);
+          } catch (e) {
+            errorBox((e as Error).message, (e as ApiError).hint);
+          }
+          if (!closed) rl.resume();
+          return prompt();
+        }
+        buffer += (buffer ? "\n" : "") + line;
+        if (!/;\s*$/.test(buffer)) return prompt();
+        const sql = buffer;
+        buffer = "";
+        rl.pause();
+        try {
+          await runSql(sql);
+          await remember(sql);
+        } catch (e) {
+          errorBox((e as Error).message, (e as ApiError).hint, e instanceof ApiError && e.status ? `Error ${e.status}` : "Error");
+        }
+        rl.resume();
+        prompt();
+      });
+      prompt();
+    });
+  },
+};
+
 export const serverlite: Group = {
   name: "serverlite",
   aliases: ["sqlite", "db"],
   summary: "Serverless SQLite databases",
-  commands: [list, create, info, query, tables, del],
+  commands: [list, create, info, query, shell, tables, del],
 };

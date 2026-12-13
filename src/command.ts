@@ -20,6 +20,8 @@ export type Command = {
   args?: { name: string; description: string; optional?: boolean; rest?: boolean }[];
   flags?: Flags;
   examples?: string[];
+  /** Left out of help and completion. */
+  hidden?: boolean;
   run(ctx: Ctx): Promise<void> | void;
 };
 
@@ -36,6 +38,7 @@ export const GLOBAL_FLAGS: Flags = {
   json: { type: "boolean", description: "Print the result as JSON" },
   quiet: { type: "boolean", short: "q", description: "Only print the result, no status lines" },
   "dry-run": { type: "boolean", description: "Print the requests that would change something, and send none" },
+  profile: { type: "string", description: "Use this signed-in account (see `ocli profiles`)", value: "name" },
   help: { type: "boolean", short: "h", description: "Show help" },
   version: { type: "boolean", short: "v", description: "Show the version number" },
 };
@@ -59,7 +62,7 @@ export function groupHelp(path: string[], g: Group): string {
   const out = [`${c.brand(path.join(" "))} <command>`, "", g.summary, "", section("COMMANDS")];
   out.push(
     rows(
-      g.commands.map((cmd) => {
+      g.commands.filter((cmd) => !("hidden" in cmd && cmd.hidden)).map((cmd) => {
         const args = isGroup(cmd) ? "" : (cmd.args ?? []).map(argLabel).join(" ");
         return [`${path.join(" ")} ${cmd.name}${args ? " " + args : ""}`, cmd.summary];
       }),

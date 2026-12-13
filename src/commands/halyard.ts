@@ -21,7 +21,7 @@ type Flag = {
   settings: Record<string, Settings>;
 };
 
-async function findProject(ref: string): Promise<Project> {
+export async function findProject(ref: string): Promise<Project> {
   const { projects } = await api.get<{ projects: Project[] }>("/flags/projects");
   return pick(projects, ref, "project", "ocli halyard projects");
 }

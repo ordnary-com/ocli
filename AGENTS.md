@@ -24,6 +24,8 @@ If `whoami` fails with "not logged in", pick one of these:
 - **A person is present.** Run `ocli login --no-browser`. It prints a code and a link. Give both to the person: they open the link, check the code and choose Allow access. The command waits up to ten minutes, then saves the token. You cannot approve the login yourself.
 - **Unattended (CI, scripts, agents without a person).** Set `ORDNARY_API_TOKEN` to an API token from the console (Account > API tokens). Never ask for a token in chat, and never print it.
 
+With several accounts signed in, `ocli profiles` lists them and `--profile <name>` picks one for a command. Do not run `ocli switch` unless asked: it changes the account for the person's later commands too.
+
 A token only reaches the products and access (read, or read and write) it was given. A `403` with `forbidden` means the token lacks that product or write access. Report this to the person; do not try another token.
 
 ## Read the output
@@ -46,14 +48,21 @@ Commands take a resource by **name or id**, for example `ocli sites info blog`.
   `printf %s "$VALUE" | ocli runtimes secret put <runtime> <NAME>`
 - **Costs.** Creating resources can start billing. If a command fails with `402` and `product_not_activated` or `deposit_required`, the product must be activated in the console (https://console.cloud.ordnary.com). Tell the person; you cannot do this with `ocli`.
 
+## Projects
+
+A folder with `ordnary.toml` deploys with `ocli deploy`: it runs the `build` commands in the file, creates the site or runtime if needed, and deploys. Read `ordnary.toml` first to see what it deploys to. `ocli init` creates one (in an existing JS project it writes only `ordnary.toml`). Deploying is a production change: use `ocli deploy --preview` unless the person asked to go live.
+
 ## Commands
 
 | Command | What it does |
 | --- | --- |
+| `ocli init [dir] [--template static\|runtime]` | Start a project, or add `ordnary.toml` to an existing one. |
+| `ocli deploy [--preview] [--no-build] [-m <text>]` | Build and deploy the project in this folder. |
 | `ocli login [--no-browser]` | Sign in through the browser (a person approves). |
 | `ocli login --token-stdin` | Save an existing API token, read from standard input. |
 | `ocli whoami` | Show the token, account and access in use. |
 | `ocli logout` | Revoke the saved token and remove it from this machine. |
+| `ocli profiles` / `switch <profile>` | List signed-in accounts, or change the current one. |
 | `ocli sites list` | List sites. |
 | `ocli sites create <name> [--spa]` | Create a site on `<name>.site.ordnary.com`. |
 | `ocli sites info <site>` | Show a site. |
@@ -68,14 +77,18 @@ Commands take a resource by **name or id**, for example `ocli sites info blog`.
 | `ocli runtimes deploy <runtime> [--script <file>] [--var K=V] [--compatibility-date D]` | Deploy a new script, variables or settings. `--var` replaces all variables. |
 | `ocli runtimes info <runtime> [--source]` | Show a runtime, or print its deployed script. |
 | `ocli runtimes metrics <runtime> [--hours 24\|168\|720]` | Show requests, errors and CPU time. |
+| `ocli runtimes tail <runtime> [--status error] [--search text] [--once]` | Follow logs. It runs until stopped; agents should pass `--once`, which prints the last minute and exits. |
 | `ocli runtimes secret list\|put\|delete <runtime> [name]` | Manage secrets. `put` reads the value from standard input. |
 | `ocli runtimes delete <runtime>` | Delete a runtime. |
 | `ocli serverlite list` / `create <name>` / `info <db>` / `tables <db> [--schema]` | Manage SQLite databases. |
 | `ocli serverlite query <db> "<sql>" [-p value]...` | Run SQL with bound `?` parameters. `--file f.sql` or standard input also work. |
+| `ocli serverlite shell <db>` | Interactive SQL prompt, for people. Agents use `query`. |
 | `ocli serverlite delete <db>` | Delete a database and all its data. |
 | `ocli storage list [bucket[/prefix]] [-r]` | List buckets, or the objects in one. |
 | `ocli storage create <bucket>` | Create a bucket. |
 | `ocli storage put <file> <bucket>[/key or /folder/]` | Upload a file. Large files go in parts automatically. |
+| `ocli storage get <bucket/key> [dest\|-]` | Download an object to a file, or to standard output with `-`. |
+| `ocli storage sync <src> <dst> [--delete]` | Copy new and changed files: local folder first uploads, bucket first downloads. `--delete` removes what the source lacks; check with `--dry-run` first. |
 | `ocli storage rm <bucket/key>` / `delete-bucket <bucket>` | Delete an object, or an empty bucket. |
 | `ocli halyard projects` / `create-project <name>` | List or create flag projects. |
 | `ocli halyard list <project>` | Show flags and where each is on. |
@@ -86,8 +99,16 @@ Commands take a resource by **name or id**, for example `ocli sites info blog`.
 | `ocli interconnect keys list\|create <network> [--reusable] [--expires-in hours]` | Manage enrollment keys. `create` prints the key once, on standard output. |
 | `ocli netway list` / `info <app>` / `delete <app>` | Manage applications behind Netway. `info` shows DNS and certificate status. |
 | `ocli netway create <hostname> --origin <host> [--api] [--profile standard\|strict\|api]` | Put a website or API behind Netway. It prints the DNS records to create. |
+| `ocli status` | Whether Ordnary Cloud is up, with incidents. Check it when requests fail unexpectedly. |
+| `ocli ping` | Latency to the API and the nearest edge location. |
+| `ocli open [kind] [name]` | Open a console page in the browser; without a terminal it prints the URL. |
+| `ocli mcp` | Serve the commands as MCP tools (see below). |
 
-`ocli` cannot download objects from Object Storage, change billing, or manage account members. Those are done in the console.
+`ocli` cannot change billing or manage account members. Those are done in the console.
+
+## As an MCP server
+
+`ocli mcp` offers the commands above as tools over the Model Context Protocol (`claude mcp add ordnary -- ocli mcp`). Tool names are the command path joined by underscores, such as `sites_deploy`. Results are the `--json` output. Deletions need `confirm: true`; set it only when the person asked for that exact deletion. Signing in is not a tool: ask the person to run `ocli login`.
 
 ## Recipes
 
@@ -105,7 +126,14 @@ ocli serverlite query app "select count(*) as n from users" --json
 
 # Change runtime code and check that it is healthy
 ocli runtimes deploy api --script dist/worker.js
+ocli runtimes tail api --once --status error --json
 ocli runtimes metrics api --json
+
+# Deploy the project in this folder as a preview, and get its URL
+ocli deploy --preview --json | jq -r .site.url
+
+# Back up a bucket folder
+ocli storage sync backups/2026 ./backup
 ```
 
 ## Working on this repository

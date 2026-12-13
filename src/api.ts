@@ -46,7 +46,8 @@ export async function request<T = any>(method: string, path: string, body?: Body
     );
     return {} as T;
   }
-  if (!token && !opts.anonymous) throw new AuthError("You are not logged in.");
+  if (!token && !opts.anonymous)
+    throw new AuthError(creds.profile && creds.profile !== "default" ? `You are not logged in with profile ${creds.profile}.` : "You are not logged in.");
 
   const headers: Record<string, string> = {
     ...(!opts.anonymous && { authorization: `Bearer ${token}` }),
@@ -110,6 +111,21 @@ function toApiError(status: number, text: string): ApiError {
   if (status === 404) return new ApiError(message, status, code ?? "not_found");
   if (status === 429) return new ApiError(message, status, code ?? "rate_limited", "Wait a moment and try again.");
   return new ApiError(message, status, code);
+}
+
+/** A GET whose body is streamed, for downloads. */
+export async function download(path: string): Promise<Response> {
+  const creds = await credentials();
+  if (!creds.token) throw new AuthError("You are not logged in.");
+  const url = `${creds.apiUrl}/v1${path}`;
+  let res: Response;
+  try {
+    res = await fetch(url, { headers: { authorization: `Bearer ${creds.token}`, "user-agent": `ocli/${VERSION} node/${process.versions.node}` } });
+  } catch {
+    throw new ApiError(`Could not reach ${new URL(url).host}.`, 0, "network", "Check your connection and try again.");
+  }
+  if (!res.ok) throw toApiError(res.status, await res.text());
+  return res;
 }
 
 export const api = {

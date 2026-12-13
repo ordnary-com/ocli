@@ -9,7 +9,7 @@ type Machine = { id: string; name: string; hostname: string; os: string; ip: str
 type EnrollKey = { id: string; name: string; reusable: boolean; uses: number; expiresAt: string | null; createdAt: string };
 type Listing = { networks: { network: NetworkInfo; machines: number; online: number }[] };
 
-async function findNetwork(ref: string): Promise<NetworkInfo> {
+export async function findNetwork(ref: string): Promise<NetworkInfo> {
   const { networks } = await api.get<Listing>("/interconnect/networks");
   return pick(networks.map((n) => n.network), ref, "network", "ocli interconnect list");
 }

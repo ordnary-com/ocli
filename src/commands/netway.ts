@@ -25,7 +25,7 @@ type Application = {
   createdAt: string;
 };
 
-async function findApp(ref: string): Promise<Application> {
+export async function findApp(ref: string): Promise<Application> {
   const { applications } = await api.get<{ applications: Application[] }>("/netway/applications");
   const hit = applications.find((a) => a.hostname === ref.toLowerCase());
   return hit ?? pick(applications, ref, "application", "ocli netway list");

@@ -7,8 +7,9 @@ import type { Command, Group } from "../command";
 import { confirm } from "../prompt";
 import { ago, c, co, formatBytes, formatDuration, log, printFields, printJSON, printTable, spinner, statusColor } from "../ui";
 import { pick, shortId, sleep } from "./shared";
+import { deploySummary, qr } from "./fun";
 
-type Deployment = {
+export type Deployment = {
   id: string;
   url: string;
   aliasUrl: string;
@@ -23,7 +24,7 @@ type Deployment = {
   status: string;
   missing?: string[];
 };
-type Site = {
+export type Site = {
   id: string;
   name: string;
   hostname: string;
@@ -49,7 +50,7 @@ type Build = {
   log?: string[];
 };
 
-async function findSite(ref: string): Promise<Site> {
+export async function findSite(ref: string): Promise<Site> {
   const { sites } = await api.get<{ sites: Site[] | null }>("/sites");
   return pick(sites, ref, "site", "ocli sites list");
 }
@@ -158,10 +159,78 @@ function checkLimits(files: LocalFile[]): string {
   return "";
 }
 
+export type DeployOptions = { branch?: string; preview?: boolean; message?: string };
+export type DeployResult = { deployment: Deployment; files: number; uploaded: number; bytes: number; ms: number };
+
+/** Uploads a folder as a new deployment of a site; only files the site lacks are sent. */
+export async function deployFolder(site: Site, dirArg: string, opts: DeployOptions): Promise<DeployResult> {
+  const dir = resolve(dirArg);
+  const started = Date.now();
+  const files = await walk(dir).catch((e: NodeJS.ErrnoException) => {
+    throw new UsageError(e.code === "ENOENT" ? `No folder at ${dir}.` : e.message);
+  });
+  const problem = checkLimits(files);
+  if (problem) throw new UsageError(problem);
+  for (const f of files) f.hash = createHash("sha256").update(await readFile(f.abs)).digest("hex");
+  const total = files.reduce((n, f) => n + f.size, 0);
+  log.info(`Deploying ${c.bold(String(files.length))} file${files.length === 1 ? "" : "s"} (${formatBytes(total)}) to ${c.bold(site.name)}`);
+
+  const base = `/sites/${seg(site.id)}/deployments`;
+  const body: Record<string, unknown> = { files: files.map(({ path, size, hash }) => ({ path, size, hash })), message: opts.message ?? "" };
+  if (opts.branch) body.branch = opts.branch;
+  if (opts.preview) body.production = false;
+  const dep = await api.post<Deployment>(base, body);
+  const missing = new Set(dep.missing ?? []);
+  const queue: LocalFile[] = [];
+  const seen = new Set<string>();
+  for (const f of files) if (f.hash && missing.has(f.hash) && !seen.has(f.hash)) seen.add(f.hash), queue.push(f);
+
+  const spin = spinner(`Uploading 0/${queue.length}`);
+  let done = 0;
+  const worker = async () => {
+    for (let f = queue.shift(); f; f = queue.shift()) {
+      const content = await readFile(f.abs);
+      for (let attempt = 0; ; attempt++) {
+        try {
+          await api.put(`${base}/${seg(dep.id)}/blobs/${f.hash}`, content);
+          break;
+        } catch (e) {
+          if (attempt >= 2) throw e;
+          await sleep(500 * (attempt + 1));
+        }
+      }
+      spin.update(`Uploading ${++done}/${seen.size}`);
+    }
+  };
+  try {
+    await Promise.all(Array.from({ length: Math.min(6, queue.length) }, worker));
+  } finally {
+    spin.stop();
+  }
+  log.success(`Uploaded ${seen.size} file${seen.size === 1 ? "" : "s"} ${c.muted(`(${files.length - seen.size} already uploaded) ${formatDuration(Date.now() - started)}`)}`);
+
+  const fin = await api.post<Deployment>(`${base}/${seg(dep.id)}/finish`);
+  return { deployment: fin, files: files.length, uploaded: seen.size, bytes: total, ms: Date.now() - started };
+}
+
+/** The closing lines: a summary when live, the URLs and a QR code for a preview. */
+export function reportDeploy(site: Site, r: DeployResult) {
+  const fin = r.deployment;
+  if (fin.status === "live") {
+    deploySummary({ title: `${site.name} is live`, urls: [`https://${site.hostname}`], files: r.files, uploaded: r.uploaded, bytes: r.bytes, ms: r.ms });
+  } else {
+    log.success(`Preview ready ${c.muted(formatDuration(r.ms))}`);
+    log.step(c.info(fin.url));
+    if (fin.aliasUrl) log.step(`${c.info(fin.aliasUrl)} ${c.muted("(branch alias)")}`);
+    qr(fin.url);
+  }
+  log.hint(`Deployment ID: ${fin.id}`);
+}
+
 const deploy: Command = {
   name: "deploy",
   summary: "Deploy a folder to a site",
-  description: "Only files the site does not have yet are uploaded. Dotfiles and node_modules are skipped.",
+  description: "Only files the site does not have yet are uploaded. Dotfiles and node_modules are skipped. In a folder with ordnary.toml, `ocli deploy` does this without flags.",
   args: [{ name: "dir", description: "The built folder (dist, build, out, ...)" }],
   flags: {
     site: { type: "string", short: "s", description: "Site name or id", value: "name" },
@@ -173,61 +242,10 @@ const deploy: Command = {
   async run(ctx) {
     const siteRef = ctx.flag<string>("site");
     if (!siteRef) throw new UsageError("Missing --site <name>.");
-    const dir = resolve(ctx.arg("dir"));
-    const started = Date.now();
-
     const site = await findSite(siteRef);
-    const files = await walk(dir).catch((e: NodeJS.ErrnoException) => {
-      throw new UsageError(e.code === "ENOENT" ? `No folder at ${dir}.` : e.message);
-    });
-    const problem = checkLimits(files);
-    if (problem) throw new UsageError(problem);
-    for (const f of files) f.hash = createHash("sha256").update(await readFile(f.abs)).digest("hex");
-    const total = files.reduce((n, f) => n + f.size, 0);
-    log.info(`Deploying ${c.bold(String(files.length))} files (${formatBytes(total)}) to ${c.bold(site.name)}`);
-
-    const base = `/sites/${seg(site.id)}/deployments`;
-    const body: Record<string, unknown> = { files: files.map(({ path, size, hash }) => ({ path, size, hash })), message: ctx.flag("message") ?? "" };
-    if (ctx.flag("branch")) body.branch = ctx.flag("branch");
-    if (ctx.flag("preview")) body.production = false;
-    const dep = await api.post<Deployment>(base, body);
-    const missing = new Set(dep.missing ?? []);
-    const queue: LocalFile[] = [];
-    const seen = new Set<string>();
-    for (const f of files) if (f.hash && missing.has(f.hash) && !seen.has(f.hash)) seen.add(f.hash), queue.push(f);
-
-    const spin = spinner(`Uploading 0/${queue.length}`);
-    let done = 0;
-    const worker = async () => {
-      for (let f = queue.shift(); f; f = queue.shift()) {
-        const content = await readFile(f.abs);
-        for (let attempt = 0; ; attempt++) {
-          try {
-            await api.put(`${base}/${seg(dep.id)}/blobs/${f.hash}`, content);
-            break;
-          } catch (e) {
-            if (attempt >= 2) throw e;
-            await sleep(500 * (attempt + 1));
-          }
-        }
-        spin.update(`Uploading ${++done}/${seen.size}`);
-      }
-    };
-    try {
-      await Promise.all(Array.from({ length: Math.min(6, queue.length) }, worker));
-    } finally {
-      spin.stop();
-    }
-    log.success(`Uploaded ${seen.size} file${seen.size === 1 ? "" : "s"} ${c.muted(`(${files.length - seen.size} already uploaded) ${formatDuration(Date.now() - started)}`)}`);
-
-    const fin = await api.post<Deployment>(`${base}/${seg(dep.id)}/finish`);
-    if (ctx.json) return printJSON(fin);
-    if (fin.status === "live") log.success(`Deployed ${c.bold(site.name)} ${c.muted(formatDuration(Date.now() - started))}`);
-    else log.success(`Preview ready ${c.muted(formatDuration(Date.now() - started))}`);
-    if (fin.status === "live") log.step(c.info(`https://${site.hostname}`));
-    log.step(`${fin.url}`);
-    if (fin.aliasUrl) log.step(`${fin.aliasUrl} ${c.muted("(branch alias)")}`);
-    log.hint(`Deployment ID: ${fin.id}`);
+    const r = await deployFolder(site, ctx.arg("dir"), { branch: ctx.flag("branch"), preview: ctx.flag("preview"), message: ctx.flag("message") });
+    if (ctx.json) return printJSON(r.deployment);
+    reportDeploy(site, r);
   },
 };
 

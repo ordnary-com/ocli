@@ -4,10 +4,10 @@ import { api, seg } from "../api";
 import type { Command, Group } from "../command";
 import { askSecret, confirm, interactive, readStdin } from "../prompt";
 import { ago, c, co, log, printFields, printJSON, printTable } from "../ui";
-import { keyValues, pick } from "./shared";
+import { keyValues, pick, sleep } from "./shared";
 
 type Settings = { compatibilityDate: string; compatibilityFlags: string[]; smartPlacement: boolean; cpuMs: number; subrequests: number };
-type Runtime = {
+export type Runtime = {
   id: string;
   name: string;
   hostname: string;
@@ -22,12 +22,12 @@ type Runtime = {
 };
 type Listing = { runtimes: Runtime[]; templates: { id: string; label: string; description: string; category: string }[]; defaultCompatibilityDate: string };
 
-async function findRuntime(ref: string): Promise<Runtime> {
+export async function findRuntime(ref: string): Promise<Runtime> {
   const { runtimes: all } = await api.get<Listing>("/runtimes");
   return pick(all, ref, "runtime", "ocli runtimes list");
 }
 
-async function readSource(path: string): Promise<string> {
+export async function readSource(path: string): Promise<string> {
   try {
     return await readFile(path, "utf8");
   } catch (e) {
@@ -262,9 +262,92 @@ const secretList: Command = {
 
 const secret: Group = { name: "secret", aliases: ["secrets"], summary: "Manage a runtime's secrets", commands: [secretList, secretPut, secretDelete] };
 
+type LogEvent = {
+  time: number;
+  level: string;
+  message: string;
+  outcome?: string;
+  request?: { method: string; path: string; status?: number };
+  exception?: string;
+};
+
+function printEvent(e: LogEvent) {
+  const t = new Date(e.time).toLocaleTimeString(undefined, { hour12: false });
+  const level = e.level === "error" ? co.error("error") : e.level === "warn" ? co.warning("warn ") : co.muted((e.level || "log").padEnd(5));
+  let line: string;
+  if (e.request) {
+    const st = e.request.status;
+    const status = st === undefined ? "" : st >= 500 ? co.error(String(st)) : st >= 400 ? co.warning(String(st)) : co.success(String(st));
+    const outcome = e.outcome && e.outcome !== "ok" ? ` ${co.error(e.outcome)}` : "";
+    line = `${co.bold(e.request.method)} ${e.request.path} ${status}${outcome}`;
+  } else line = e.message;
+  process.stdout.write(`${co.muted(t)} ${level} ${line}\n`);
+  if (e.exception) process.stdout.write(`${" ".repeat(t.length + 7)}${co.error(e.exception)}\n`);
+}
+
+const tail: Command = {
+  name: "tail",
+  aliases: ["logs"],
+  summary: "Follow a runtime's logs as they come in",
+  description:
+    "Shows requests and console output from the last minute, then keeps following until you press Ctrl+C. Logging is on for every runtime deployed since this feature arrived; deploy an older runtime once to turn it on. With --json, each event is one JSON line.",
+  args: [{ name: "runtime", description: "Runtime name or id" }],
+  flags: {
+    since: { type: "number", description: "Start this many minutes back (default 1, at most 60)", value: "minutes" },
+    status: { type: "string", description: "Only show error (errors and failed requests) or ok", value: "error|ok" },
+    search: { type: "string", description: "Only show events whose text contains this", value: "text" },
+    once: { type: "boolean", description: "Print what is there and stop, instead of following" },
+  },
+  examples: ["ocli runtimes tail api", "ocli runtimes tail api --status error", "ocli runtimes tail api --json | jq .message"],
+  async run(ctx) {
+    const rt = await findRuntime(ctx.arg("runtime"));
+    const minutes = Math.min(60, Math.max(0, ctx.flag<number>("since") ?? 1));
+    const filter = ctx.flag<string>("status");
+    const search = ctx.flag<string>("search")?.toLowerCase();
+    if (filter && filter !== "error" && filter !== "ok") throw new UsageError("--status takes error or ok.");
+    const keep = (e: LogEvent) => {
+      const bad = e.level === "error" || (e.outcome && e.outcome !== "ok") || (e.request?.status ?? 0) >= 500;
+      if (filter === "error" && !bad) return false;
+      if (filter === "ok" && bad) return false;
+      if (search && !`${e.message} ${e.request?.path ?? ""} ${e.exception ?? ""}`.toLowerCase().includes(search)) return false;
+      return true;
+    };
+    log.info(`Following ${c.bold(rt.name)} ${c.muted(`(https://${rt.hostname})`)}. Press Ctrl+C to stop.`);
+    log.blank();
+
+    let since = Date.now() - minutes * 60_000;
+    const seen = new Set<string>();
+    let failures = 0;
+    for (;;) {
+      let res: { now: number; events: LogEvent[] };
+      try {
+        res = await api.get(`/runtimes/${seg(rt.id)}/logs`, { since });
+        failures = 0;
+      } catch (e) {
+        if (++failures >= 5 || ctx.flag("once")) throw e;
+        await sleep(3000);
+        continue;
+      }
+      for (const e of res.events) {
+        const id = `${e.time}|${e.level}|${e.message}|${e.request?.path ?? ""}`;
+        if (seen.has(id)) continue;
+        seen.add(id);
+        if (!keep(e)) continue;
+        if (ctx.json) process.stdout.write(JSON.stringify(e) + "\n");
+        else printEvent(e);
+      }
+      // Logs reach the store a few seconds late: look back a little each time.
+      since = Math.max(since, (res.now ?? Date.now()) - 30_000);
+      if (seen.size > 5000) seen.clear();
+      if (ctx.flag("once")) return;
+      await sleep(2000);
+    }
+  },
+};
+
 export const runtimes: Group = {
   name: "runtimes",
   aliases: ["runtime", "rt"],
   summary: "Serverless JavaScript on <name>.runtime.ordnary.com",
-  commands: [list, create, deploy, info, metrics, secret, templates, del],
+  commands: [list, create, deploy, info, tail, metrics, secret, templates, del],
 };

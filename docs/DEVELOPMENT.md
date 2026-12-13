@@ -47,3 +47,11 @@ Add a `Command` to the product's `Group` in `src/commands/<product>.ts`. Declare
 1. Bump `version` in `package.json` and commit.
 2. Run `npm publish --auth-type=web` in a terminal and confirm in the browser. `prepublishOnly` runs the typecheck, tests and build first.
 3. Copy `dist/ocli.mjs` to `console/apps/console-react/public/cli/ocli.mjs`, which the console serves as a single-file download.
+
+## Releasing
+
+1. Bump `version` in `package.json`, then `npm publish --auth-type=web` from a real terminal (it needs a passkey).
+2. Update Homebrew: `node scripts/homebrew-formula.mjs > ../homebrew-tap/Formula/ocli.rb` in a clone of `ordnary-com/homebrew-tap`, then commit and push there.
+3. Copy `dist/ocli.mjs` to `console/apps/console-react/public/cli/ocli.mjs`.
+
+Runtime logs (`ocli runtimes tail`) come from `GET /v1/runtimes/{id}/logs?since=<ms>`, downloads from `GET /v1/object-storage/buckets/{bucket}/objects/{key}`; both are in console-api.
