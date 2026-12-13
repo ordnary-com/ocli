@@ -28,7 +28,7 @@ To try it against a local console API, set `ORDNARY_API_URL=http://localhost:809
 
 ## Output conventions
 
-The output follows the conventions of wrangler and cf, so it feels familiar:
+The output follows common CLI conventions, so it feels familiar:
 
 - The result goes to standard output: a table, a field list, or JSON with `--json`. Everything else goes to standard error.
 - A finished step is `✓ Deployed blog`, a detail under it `→ https://...`, a warning `▲ [WARNING] ...`.

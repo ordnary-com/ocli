@@ -6,7 +6,7 @@
 
 `ocli` is the command line for Ordnary Cloud. With it you deploy sites and runtimes, query databases, upload files, turn feature flags on and off, and manage private networks and protected websites, all from your terminal or a CI pipeline.
 
-`ocli` signs in through your browser, like `wrangler login`, and works with an API token on your Ordnary Cloud account. Everything it does goes through the same API as the [console](https://console.cloud.ordnary.com), so it is subject to the same permissions, limits and billing.
+`ocli` signs in through your browser and works with an API token on your Ordnary Cloud account. Everything it does goes through the same API as the [console](https://console.cloud.ordnary.com), so it is subject to the same permissions, limits and billing.
 
 ## Install
 
