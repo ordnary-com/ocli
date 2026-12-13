@@ -348,6 +348,6 @@ const tail: Command = {
 export const runtimes: Group = {
   name: "runtimes",
   aliases: ["runtime", "rt"],
-  summary: "Serverless JavaScript on <name>.runtime.ordnary.com",
+  summary: "Serverless JavaScript on <name>-<label>.runtime.ordnary.com",
   commands: [list, create, deploy, info, tail, metrics, secret, templates, del],
 };

@@ -71,7 +71,7 @@ Approving needs the owner or an admin role in the account. Every token, includin
 | Command | Description |
 | --- | --- |
 | `ocli sites` | Static sites on `<name>.site.ordnary.com`: deploy folders, previews per branch, Git builds, rollbacks and custom domains. |
-| `ocli runtimes` | Serverless JavaScript on `<name>.runtime.ordnary.com`: deploy scripts, variables and secrets, follow logs with `tail`, and see metrics. |
+| `ocli runtimes` | Serverless JavaScript on `<name>-<label>.runtime.ordnary.com`: deploy scripts, variables and secrets, follow logs with `tail`, and see metrics. |
 | `ocli serverlite` | Serverless SQLite databases: run SQL from an argument, a file or standard input, list tables, or open an interactive `shell`. |
 | `ocli storage` | Ordnary Object Storage: create buckets, upload, download and delete files, and `sync` folders both ways. Large files go in parts. |
 | `ocli halyard` | Feature flags: create projects and flags, and turn flags on or off per environment. |

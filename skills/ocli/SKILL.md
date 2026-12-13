@@ -79,7 +79,7 @@ A folder with `ordnary.toml` deploys with `ocli deploy`: it runs the `build` com
 | `ocli sites domains list\|add\|remove <site> [hostname]` | Manage custom domains. `add` prints the DNS records to create. |
 | `ocli sites delete <site>` | Delete a site. |
 | `ocli runtimes list` / `templates` | List runtimes, or the templates to start from. |
-| `ocli runtimes create <name> (--script <file> \| --template <id>) [--var K=V]` | Create a runtime on `<name>.runtime.ordnary.com`. |
+| `ocli runtimes create <name> (--script <file> \| --template <id>) [--var K=V]` | Create a runtime on `<name>-<label>.runtime.ordnary.com` (the label is fixed per account). |
 | `ocli runtimes deploy <runtime> [--script <file>] [--var K=V] [--compatibility-date D]` | Deploy a new script, variables or settings. `--var` replaces all variables. |
 | `ocli runtimes info <runtime> [--source]` | Show a runtime, or print its deployed script. |
 | `ocli runtimes metrics <runtime> [--hours 24\|168\|720]` | Show requests, errors and CPU time. |
