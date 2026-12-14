@@ -3,7 +3,7 @@ import { UsageError } from "../args";
 import { api, seg } from "../api";
 import type { Command, Group } from "../command";
 import { askSecret, confirm, interactive, readStdin } from "../prompt";
-import { ago, c, co, log, printFields, printJSON, printTable } from "../ui";
+import { ago, c, co, log, printFields, printJSON, printTable, statusColor } from "../ui";
 import { keyValues, pick, sleep } from "./shared";
 
 type Settings = { compatibilityDate: string; compatibilityFlags: string[]; smartPlacement: boolean; cpuMs: number; subrequests: number };
@@ -345,9 +345,79 @@ const tail: Command = {
   },
 };
 
+// ---- domains --------------------------------------------------------------
+
+interface RuntimeDomain {
+  hostname: string;
+  status: string;
+  cnameTarget: string;
+  addresses?: string[];
+  createdAt: string;
+}
+
+const domainsList: Command = {
+  name: "list",
+  aliases: ["ls"],
+  summary: "List a runtime's custom domains",
+  args: [{ name: "runtime", description: "Runtime name or id" }],
+  async run(ctx) {
+    const rt = await findRuntime(ctx.arg("runtime"));
+    const res = await api.get<{ domains: RuntimeDomain[] | null; cnameTarget: string }>(`/runtimes/${seg(rt.id)}/domains`);
+    if (ctx.json) return printJSON(res.domains ?? []);
+    printTable(res.domains ?? [], [
+      { header: "Hostname", value: (d) => d.hostname, color: (v) => co.bold(v) },
+      { header: "Status", value: (d) => d.status, color: (v) => statusColor(v) },
+      { header: "CNAME to", value: (d) => d.cnameTarget || res.cnameTarget },
+      { header: "Added", value: (d) => ago(d.createdAt) },
+    ], `No custom domains. Add one with \`ocli runtimes domains add ${rt.name} <hostname>\`.`);
+  },
+};
+
+const domainsAdd: Command = {
+  name: "add",
+  summary: "Add a custom domain to a runtime",
+  args: [
+    { name: "runtime", description: "Runtime name or id" },
+    { name: "hostname", description: "e.g. api.example.com" },
+  ],
+  async run(ctx) {
+    const rt = await findRuntime(ctx.arg("runtime"));
+    const d = await api.post<RuntimeDomain>(`/runtimes/${seg(rt.id)}/domains`, { hostname: ctx.arg("hostname") });
+    if (ctx.json) return printJSON(d);
+    log.success(`Added ${c.bold(d.hostname)} to ${c.bold(rt.name)}`);
+    log.blank();
+    log.info("Point it at the runtime with this DNS record:");
+    log.info(`  ${c.bold("CNAME")}  ${d.hostname}  ${d.cnameTarget}`);
+    if (d.addresses?.length) log.hint(`  For an apex domain without CNAME flattening, use A records: ${d.addresses.join(", ")}`);
+    log.blank();
+    log.hint(`Check its status with: ocli runtimes domains list ${rt.name}`);
+  },
+};
+
+const domainsRemove: Command = {
+  name: "remove",
+  aliases: ["rm"],
+  summary: "Remove a custom domain from a runtime",
+  args: [
+    { name: "runtime", description: "Runtime name or id" },
+    { name: "hostname", description: "The domain to remove" },
+  ],
+  flags: { yes: { type: "boolean", short: "y", description: "Do not ask for confirmation" } },
+  async run(ctx) {
+    const rt = await findRuntime(ctx.arg("runtime"));
+    const host = ctx.arg("hostname").toLowerCase();
+    if (!(await confirm(`Remove ${host} from ${rt.name}?`, ctx.flag("yes")))) return log.info("Aborted.");
+    await api.del(`/runtimes/${seg(rt.id)}/domains/${seg(host)}`);
+    if (ctx.json) return printJSON({ removed: host });
+    log.success(`Removed ${c.bold(host)} from ${c.bold(rt.name)}`);
+  },
+};
+
+const domains: Group = { name: "domains", summary: "Manage a runtime's custom domains", commands: [domainsList, domainsAdd, domainsRemove] };
+
 export const runtimes: Group = {
   name: "runtimes",
   aliases: ["runtime", "rt"],
   summary: "Serverless JavaScript on <name>-<label>.runtime.ordnary.com",
-  commands: [list, create, deploy, info, tail, metrics, secret, templates, del],
+  commands: [list, create, deploy, info, tail, metrics, secret, domains, templates, del],
 };

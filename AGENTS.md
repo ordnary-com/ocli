@@ -79,6 +79,7 @@ A folder with `ordnary.toml` deploys with `ocli deploy`: it runs the `build` com
 | `ocli runtimes metrics <runtime> [--hours 24\|168\|720]` | Show requests, errors and CPU time. |
 | `ocli runtimes tail <runtime> [--status error] [--search text] [--once]` | Follow logs. It runs until stopped; agents should pass `--once`, which prints the last minute and exits. |
 | `ocli runtimes secret list\|put\|delete <runtime> [name]` | Manage secrets. `put` reads the value from standard input. |
+| `ocli runtimes domains list\|add\|remove <runtime> [hostname]` | Manage custom domains. `add` prints the DNS record to create. |
 | `ocli runtimes delete <runtime>` | Delete a runtime. |
 | `ocli serverlite list` / `create <name>` / `info <db>` / `tables <db> [--schema]` | Manage SQLite databases. |
 | `ocli serverlite query <db> "<sql>" [-p value]...` | Run SQL with bound `?` parameters. `--file f.sql` or standard input also work. |
