@@ -75,7 +75,7 @@ Approving needs the owner or an admin role in the account. Every token, includin
 | `ocli serverlite` | Serverless SQLite databases: run SQL from an argument, a file or standard input, list tables, or open an interactive `shell`. |
 | `ocli storage` | Ordnary Object Storage: create buckets, upload, download and delete files, and `sync` folders both ways. Large files go in parts. |
 | `ocli halyard` | Feature flags: create projects and flags, and turn flags on or off per environment. |
-| `ocli interconnect` | Private networks between your machines, their machines and enrollment keys. |
+| `ocli interconnect` | Private networks between your machines, their machines and enrollment keys, and IPv6 tunnels: a routed /64 over WireGuard, with a ready wg-quick config. |
 | `ocli netway` | Put your own websites and APIs behind Netway, with the DNS records to add. |
 | `ocli init`, `deploy` | Start a project, and build and deploy it from `ordnary.toml`. |
 | `ocli login`, `logout`, `whoami` | Sign in through the browser, sign out, and show the token in use. |
@@ -119,6 +119,10 @@ ocli storage put logo.png assets/img/
 
 # Turn a feature flag on in staging
 ocli halyard on web new-checkout --env staging
+
+# Get a routed IPv6 /64 in Frankfurt; the key pair is made locally
+ocli interconnect tunnels create --pop fra -o ordnary6.conf
+sudo wg-quick up ./ordnary6.conf
 ```
 
 ## Scripting and CI

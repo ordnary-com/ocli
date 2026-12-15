@@ -19,17 +19,19 @@ const listers: Record<string, Lister> = {
   bucket: async () => (await api.get<{ buckets: { name: string }[] }>("/object-storage/buckets")).buckets.map((b) => b.name + "/"),
   project: async () => (await api.get<{ projects: { name: string }[] }>("/flags/projects")).projects.map((p) => p.name),
   network: async () => (await api.get<{ networks: { network: { name: string } }[] }>("/interconnect/networks")).networks.map((n) => n.network.name),
+  tunnel: async () => (await api.get<{ tunnels: { name: string }[] }>("/interconnect/tunnels")).tunnels.map((t) => t.name),
+  pop: async () => (await api.get<{ pops: { code: string }[] }>("/interconnect/tunnels")).pops.map((p) => p.code),
   app: async () => (await api.get<{ applications: { hostname: string }[] }>("/netway/applications")).applications.map((a) => a.hostname),
   profile: async () => Object.keys((await readConfig()).profiles),
 };
 
 /** What a positional or flag value holds, by its name and the group it is in. */
 function kindOf(name: string, group: string): string | undefined {
-  if (["dir", "file", "script", "config"].includes(name)) return FILES;
+  if (["dir", "file", "script", "config", "output"].includes(name)) return FILES;
   if (name === "shell") return "shell";
   if (name === "kind") return "kind";
   if (name === "template") return group === "runtimes" ? undefined : "template";
-  if (["site", "runtime", "database", "project", "network", "app"].includes(name)) return name;
+  if (["site", "runtime", "database", "project", "network", "app", "tunnel", "pop"].includes(name)) return name;
   if (group === "storage") return name === "source" || name === "destination" || name === "path" || name === "bucket" ? "bucket" : undefined;
   return undefined;
 }

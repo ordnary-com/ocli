@@ -10,7 +10,7 @@ import { VERSION } from "./ui";
 type Tool = { name: string; path: string[]; cmd: Command };
 
 const SKIP = new Set(["login", "logout", "switch", "completion", "mcp", "init", "open", "shell", "hoist"]);
-const READ_ONLY = /^(list|info|tables|deployments|metrics|whoami|status|ping|templates|projects|machines|profiles|tail|get)$/;
+const READ_ONLY = /^(list|info|tables|deployments|metrics|whoami|status|ping|templates|projects|machines|profiles|tail|get|pops|config)$/;
 const DESTRUCTIVE = /^(delete|rm|remove|delete-bucket|off)$/;
 
 function collect(g: Group, path: string[] = []): Tool[] {
