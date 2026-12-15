@@ -19,8 +19,8 @@ const listers: Record<string, Lister> = {
   bucket: async () => (await api.get<{ buckets: { name: string }[] }>("/object-storage/buckets")).buckets.map((b) => b.name + "/"),
   project: async () => (await api.get<{ projects: { name: string }[] }>("/flags/projects")).projects.map((p) => p.name),
   network: async () => (await api.get<{ networks: { network: { name: string } }[] }>("/interconnect/networks")).networks.map((n) => n.network.name),
-  tunnel: async () => (await api.get<{ tunnels: { name: string }[] }>("/interconnect/tunnels")).tunnels.map((t) => t.name),
-  pop: async () => (await api.get<{ pops: { code: string }[] }>("/interconnect/tunnels")).pops.map((p) => p.code),
+  tunnel: async () => (await api.get<{ tunnels: { name: string }[] }>("/tunnels")).tunnels.map((t) => t.name),
+  pop: async () => (await api.get<{ pops: { code: string }[] }>("/tunnels")).pops.map((p) => p.code),
   app: async () => (await api.get<{ applications: { hostname: string }[] }>("/netway/applications")).applications.map((a) => a.hostname),
   profile: async () => Object.keys((await readConfig()).profiles),
 };
@@ -58,7 +58,7 @@ async function valuesFor(kind: string | undefined, current: string): Promise<str
   if (kind === FILES) return [FILES];
   if (kind === "shell") return ["zsh", "bash", "fish"];
   if (kind === "template") return ["static", "runtime"];
-  if (kind === "kind") return ["sites", "runtimes", "serverlite", "storage", "halyard", "interconnect", "netway", "tokens", "billing", "account"];
+  if (kind === "kind") return ["sites", "runtimes", "serverlite", "storage", "halyard", "interconnect", "tunnels", "netway", "tokens", "billing", "account"];
   if (kind === "bucket" && current.includes("/")) return [FILES]; // keys: let the shell keep what was typed
   const lister = listers[kind];
   return lister ? cached(kind, lister) : [];

@@ -12,6 +12,7 @@ import { findRuntime } from "./runtimes";
 import { findDb } from "./serverlite";
 import { findProject } from "./halyard";
 import { findNetwork } from "./interconnect";
+import { findTunnel } from "./tunnels";
 import { findApp } from "./netway";
 
 const STATUS_URL = process.env.ORDNARY_STATUS_URL || "https://api.airplane.ordnary.com/api/v1/status";
@@ -113,15 +114,16 @@ const PAGES: Record<string, (id: string) => string> = {
   database: (id) => `/serverlite/databases/${id}`,
   bucket: (id) => `/object-storage/buckets/${id}`,
   halyard: (id) => `/halyard/projects/${id}`,
-  network: (id) => `/interconnect/networks/${id}`,
+  network: (id) => `/interconnect/${id}`,
+  tunnel: (id) => `/tunnels/${id}`,
   netway: (id) => `/netway/applications/${id}`,
 };
 const LISTS: Record<string, string> = {
   sites: "/compute/sites", runtimes: "/compute/runtimes", serverlite: "/serverlite/databases", storage: "/object-storage/buckets",
-  halyard: "/halyard/projects", interconnect: "/interconnect/networks", netway: "/netway/applications", tokens: "/account/api-tokens",
+  halyard: "/halyard/projects", interconnect: "/interconnect/networks", tunnels: "/tunnels", netway: "/netway/applications", tokens: "/account/api-tokens",
   billing: "/billing", account: "/account/profile",
 };
-const ALIASES: Record<string, string> = { sites: "site", runtimes: "runtime", serverlite: "database", db: "database", storage: "bucket", interconnect: "network" };
+const ALIASES: Record<string, string> = { sites: "site", runtimes: "runtime", serverlite: "database", db: "database", storage: "bucket", interconnect: "network", tunnels: "tunnel" };
 
 const openCmd: Command = {
   name: "open",
@@ -151,7 +153,7 @@ async function resolveId(kind: string, ref: string): Promise<string> {
   const k = ALIASES[kind] ?? kind;
   if (k === "bucket") return ref;
   const find: Record<string, (r: string) => Promise<{ id: string }>> = {
-    site: findSite, runtime: findRuntime, database: findDb, halyard: findProject, network: findNetwork, netway: findApp,
+    site: findSite, runtime: findRuntime, database: findDb, halyard: findProject, network: findNetwork, tunnel: findTunnel, netway: findApp,
   };
   return (await find[k](ref)).id;
 }

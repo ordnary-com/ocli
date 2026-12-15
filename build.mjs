@@ -24,7 +24,7 @@ const usage = agents.split(/^## Working on this repository$/m)[0].trimEnd();
 const frontmatter = [
   "---",
   "name: ocli",
-  `description: ${JSON.stringify("Ordnary Cloud's CLI, ocli. Use for any task on Ordnary Cloud resources from a terminal: signing in, deploying Sites and Runtimes, Serverlite SQL, Object Storage uploads, Halyard feature flags, Interconnect networks and IPv6 tunnels, and Netway applications.")}`,
+  `description: ${JSON.stringify("Ordnary Cloud's CLI, ocli. Use for any task on Ordnary Cloud resources from a terminal: signing in, deploying Sites and Runtimes, Serverlite SQL, Object Storage uploads, Halyard feature flags, Interconnect networks, IPv6 tunnels and Netway applications.")}`,
   "---",
   "",
   "<!-- Generated from AGENTS.md by build.mjs. Edit AGENTS.md instead. -->",

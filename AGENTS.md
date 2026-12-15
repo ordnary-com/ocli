@@ -1,6 +1,6 @@
 # ocli: the Ordnary Cloud CLI
 
-`ocli` is the command line for Ordnary Cloud: Sites, Runtimes, Serverlite, Object Storage, Halyard, Interconnect and Netway. When a task involves Ordnary Cloud resources, use `ocli` rather than calling the API by hand.
+`ocli` is the command line for Ordnary Cloud: Sites, Runtimes, Serverlite, Object Storage, Halyard, Interconnect, IPv6 tunnels and Netway. When a task involves Ordnary Cloud resources, use `ocli` rather than calling the API by hand.
 
 **Prefer the CLI's own help over memory.** Run `ocli <command> --help` before using a command you have not used in this session. Help lists every option and shows examples.
 
@@ -46,7 +46,7 @@ Commands take a resource by **name or id**, for example `ocli sites info blog`.
 - **Deletions need confirmation.** Without a terminal, which is how agents run, every delete or remove refuses with exit status `1` unless `--yes` is passed. Only pass `--yes` when the person has asked for that exact deletion. Deleted sites, databases, buckets and networks cannot be restored.
 - **Keep secrets out of arguments.** Pipe them in on standard input, so they stay out of shell history and logs:
   `printf %s "$VALUE" | ocli runtimes secret put <runtime> <NAME>`
-- **WireGuard private keys.** `ocli interconnect tunnels create` without `--public-key` prints a new private key once; Ordnary never has it. Pass `-o <file>` so it goes into a file only the person can read (mode 0600) instead of your output, and do not repeat the key in chat.
+- **WireGuard private keys.** `ocli tunnels create` without `--public-key` prints a new private key once; Ordnary never has it. Pass `-o <file>` so it goes into a file only the person can read (mode 0600) instead of your output, and do not repeat the key in chat.
 - **Costs.** Creating resources can start billing. If a command fails with `402` and `product_not_activated` or `deposit_required`, the product must be activated in the console (https://console.cloud.ordnary.com). Tell the person; you cannot do this with `ocli`.
 
 ## Projects
@@ -99,10 +99,10 @@ A folder with `ordnary.toml` deploys with `ocli deploy`: it runs the `build` com
 | `ocli halyard info\|delete <project> <key>` | Show or delete a flag. |
 | `ocli interconnect list` / `create <name>` / `machines <network>` / `delete <network>` | Manage private networks. |
 | `ocli interconnect keys list\|create <network> [--reusable] [--expires-in hours]` | Manage enrollment keys. `create` prints the key once, on standard output. |
-| `ocli interconnect tunnels list` / `pops` | List IPv6 tunnels, or the locations (PoPs) a tunnel can be created at. |
-| `ocli interconnect tunnels create --pop <code> [--name <text>] [--public-key <key>] [-o <file>]` | Create an IPv6 tunnel: a routed /64 over WireGuard. Without `--public-key` it generates the key pair on this machine and prints the private key once, in the wg-quick config. |
-| `ocli interconnect tunnels config <tunnel> [-o <file>]` | Print a tunnel's wg-quick config, with a placeholder for the private key. |
-| `ocli interconnect tunnels rename <tunnel> <name>` / `delete <tunnel>` | Rename or delete a tunnel. |
+| `ocli tunnels list` / `pops` | List IPv6 tunnels, or the locations (PoPs) a tunnel can be created at. |
+| `ocli tunnels create --pop <code> [--name <text>] [--public-key <key>] [-o <file>]` | Create an IPv6 tunnel: a routed /64 over WireGuard. Without `--public-key` it generates the key pair on this machine and prints the private key once, in the wg-quick config. |
+| `ocli tunnels config <tunnel> [-o <file>]` | Print a tunnel's wg-quick config, with a placeholder for the private key. |
+| `ocli tunnels rename <tunnel> <name>` / `delete <tunnel>` | Rename or delete a tunnel. |
 | `ocli netway list` / `info <app>` / `delete <app>` | Manage applications behind Netway. `info` shows DNS and certificate status. |
 | `ocli netway create <hostname> --origin <host> [--api] [--profile standard\|strict\|api]` | Put a website or API behind Netway. It prints the DNS records to create. |
 | `ocli status` | Whether Ordnary Cloud is up, with incidents. Check it when requests fail unexpectedly. |

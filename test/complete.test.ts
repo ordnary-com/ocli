@@ -15,12 +15,12 @@ describe("complete", () => {
     expect(await complete(root, ["init", "--template", ""])).toEqual(["static", "runtime"]);
   });
   it("offers the tunnel commands and their flags", async () => {
-    expect(await complete(root, ["interconnect", "tunnels", ""])).toEqual(["list", "create", "config", "rename", "delete", "pops"]);
-    expect(await complete(root, ["interconnect", "tunnels", "create", "--p"])).toEqual(["--pop", "--public-key", "--profile"]);
+    expect(await complete(root, ["tunnels", ""])).toEqual(["list", "create", "config", "rename", "delete", "pops"]);
+    expect(await complete(root, ["tunnels", "create", "--p"])).toEqual(["--pop", "--public-key", "--profile"]);
   });
   it("leaves paths to the shell", async () => {
     expect(await complete(root, ["sites", "deploy", ""])).toEqual(["__files__"]);
-    expect(await complete(root, ["interconnect", "tunnels", "config", "home", "--output", "./w"])).toEqual(["__files__"]);
+    expect(await complete(root, ["tunnels", "config", "home", "--output", "./w"])).toEqual(["__files__"]);
     expect(await complete(root, ["sites", "deploy", "--site", "blog", "./di"])).toEqual(["__files__"]);
   });
 });
